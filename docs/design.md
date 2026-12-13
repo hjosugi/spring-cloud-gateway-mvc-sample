@@ -85,10 +85,12 @@ Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が�
 ## 5. AWS の構成
 
 - ECS の EC2 起動タイプ。インスタンスは Amazon Linux 2023 の ECS 最適化 AMI（公開 SSM パラメータから取得）
-- ネットワークモードは `awsvpc`。サービス間は Cloud Map のプライベート DNS（`sample-api.svc.internal`、`gateway.svc.internal`）で名前解決し、間にロードバランサーを置きません（ロードバランサーがヘッダーを足すため）
-- タスクには公開 IP があります。旧新比較のクライアントは ECS に載せず、手元のマシンから 2 つのサービスの公開 IP に接続します。8080 番ポートに入れるアドレスの範囲は `InboundCidr` で絞れます
-- 公開 IP があるため、VPC エンドポイントは S3 のゲートウェイエンドポイント（無料）だけです。ログルーターは CloudWatch Logs には公開のエンドポイントへ送ります
-- `awsvpc` ではタスクごとに ENI を使い、t3.small 1 台にはタスクが 2 つまで入ります。既定は 1 台で、2 つのサービスでちょうど埋まります。ローリング更新のために空きがないため、`MinimumHealthyPercent` は 0 にしてあり、更新されるサービスは一度止まります
+- ネットワークモードは `bridge` です。2 つのタスクが 1 台の EC2 インスタンスで動き、sample-api は 8080 番、gateway は 8081 番ポートとしてインスタンスに公開されます。間にロードバランサーは置きません（ロードバランサーがヘッダーを足すため）
+- gateway は `host.docker.internal:8080` で sample-api に接続します。これは gateway 自身が動くインスタンスを指し、そこに公開された sample-api に届きます。そのため 2 つのサービスは同じインスタンスにいる必要があり、インスタンスは 1 台です
+- 旧新比較のクライアントは ECS に載せず、手元のマシンからインスタンスの公開 IP の 8080 番と 8081 番に接続します。接続できるアドレスの範囲は `InboundCidr` で絞れます
+- gateway は `Host` に sample-api への宛先の名前（`host.docker.internal:8080`）を入れ、sample-api の echo の応答にそれが現れます。そのため比較の旧側も同じ名前で sample-api を呼びます。クライアントのコンテナの中でその名前をインスタンスのアドレスに解決させています
+- タスクはインスタンスのネットワークを使うため、VPC エンドポイントは S3 のゲートウェイエンドポイント（無料）だけです
+- ポートは固定のため、ローリング更新のあいだに新旧のタスクを並べて起動できません。`MinimumHealthyPercent` は 0 で、更新されるサービスは一度止まります
 - wiretap（`GatewayWiretapEnabled`）と request capture（`SampleApiCaptureEnabled`）は既定で無効です。どちらもマスクしないためです。capture が有効なときだけ、capture トークンが sample-api に渡ります。トークンはデプロイスクリプトが毎回引き直すランダムな値で、Secrets Manager は使いません（タスク定義に平文で入るため、秘密ではない）
 - ログの保持は短くしてあります。S3 のバケットは 1 日で失効し、CloudWatch Logs の 2 つのロググループの保持期間は 1 日です
 
