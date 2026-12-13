@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Values given before the script runs (make deploy NAME=value, or the shell) win over .env.
+# Values given before the script runs (task deploy NAME=value, or the shell) win over .env.
 WIRETAP="${GATEWAY_WIRETAP_ENABLED-}"
 CAPTURE="${SAMPLE_API_CAPTURE_ENABLED-}"
 if [[ -f "${ROOT}/.env" ]]; then
@@ -29,8 +29,13 @@ EMULATOR_PORT=4566
 EMULATOR_ACCOUNT_ID=000000000000
 FLOCI_IMAGE="${FLOCI_IMAGE:-docker.io/floci/floci:2.6.0}"
 DIND_IMAGE="${DIND_IMAGE:-docker.io/library/docker:29-dind}"
-EMULATOR_CONTAINER="${STACK_NAME}-emulator"
+EMULATOR_CONTAINER="${EMULATOR_CONTAINER:-${STACK_NAME}-emulator}"
 CONTAINER_CLI="${CONTAINER_CLI:-$(command -v podman || command -v docker)}"
+# The comparison client, built from client/ and run from this machine (run-client.sh). Compose uses
+# the same name.
+CLIENT_IMAGE="${CLIENT_IMAGE:-localhost/scg-mvc-sample/client:dev}"
+# Where deploy.sh keeps the capture token of the deployment. Git ignores the file.
+CAPTURE_TOKEN_FILE="${ROOT}/.capture-token"
 
 case "${TARGET}" in
     local)

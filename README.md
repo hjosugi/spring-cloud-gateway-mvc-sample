@@ -57,9 +57,11 @@ JMeter ──(new, +additional)──▶ gateway ──────▶ sample-ap
     ```
 
   - CI では setup-java が入れた Corretto 17 を [.github/toolchains.xml](.github/toolchains.xml) から登録します
-- Podman または Docker（Compose は `podman-compose` か `docker compose`）。コンテナイメージも Corretto 17 です
-- AWS CLI v2、`jq`、Python 3
-- VS Code を使う場合は、開いたときに推奨拡張機能（Java、Spring Boot、YAML、XML、コンテナ、AWS Toolkit）が提案されます。起動構成は `.vscode/launch.json`、言語サーバーが使う JDK は `.vscode/settings.json` の `java.configuration.runtimes` で JDK 17 に向けています
+  - Nix を使う場合: `nix develop` が JDK 17、Task、podman-compose、AWS CLI v2、cfn-lint、`jq`、Python 3、`openssl` を揃えます（[flake.nix](flake.nix)）。`~/.m2/toolchains.xml` は同じく要ります。`jdkHome` は `nix develop` 内で `echo $JAVA_HOME` とすると得られます
+- Podman または Docker（Compose は `podman-compose` か `docker compose`）。コンテナイメージも Corretto 17 です。Podman そのものは Nix の外、システムのものを使います
+- AWS CLI v2、`jq`、Python 3、`openssl`
+- タスクの実行には [Task](https://taskfile.dev)（`go-task`）を使い、一覧は [Taskfile.yml](Taskfile.yml) にあります。`task` と打つと一覧が出ます
+- VS Code を使う場合は、開いたときに推奨拡張機能（Java、Spring Boot、YAML、XML、コンテナ、AWS Toolkit、GitHub Actions、GitHub Pull Requests）が提案されます。起動構成は `.vscode/launch.json`、言語サーバーが使う JDK は `.vscode/settings.json` の `java.configuration.runtimes` で JDK 17 に向けています
 
 ## 設定
 
@@ -69,7 +71,7 @@ JMeter ──(new, +additional)──▶ gateway ──────▶ sample-ap
 cp .env.example .env   # .env は git の対象外
 ```
 
-主な値は [.env.example](.env.example) を見てください。アカウント ID やトークンをリポジトリに書く必要はありません。ECS 上の capture トークンは Secrets Manager が生成します。
+主な値は [.env.example](.env.example) を見てください。アカウント ID やトークンをリポジトリに書く必要はありません。
 
 マスクしないログは 2 つあり、どちらも既定で無効です。
 
@@ -78,30 +80,32 @@ cp .env.example .env   # .env は git の対象外
 | `GATEWAY_WIRETAP_ENABLED` | gateway の wiretap。ソケットを通ったバイト列をマスクせずにログへ書く | `false` |
 | `SAMPLE_API_CAPTURE_ENABLED` | sample-api の request capture。受け取ったリクエスト行とヘッダーをメモリに保持する | `false` |
 
-旧新比較は両方を使うので、比較をするときは `.env` で `true` にするか、make のコマンドラインで渡します（`.env` より優先されます）。
+旧新比較は両方を使うので、比較をするときは `.env` で `true` にするか、task のコマンドラインで渡します（`.env` より優先されます）。
 
 ```sh
-make deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
+task deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
 ```
 
-`SAMPLE_API_CAPTURE_ENABLED=false` のときは、JMeter のクライアント用タスク定義と Secrets Manager の capture トークンは作られません。
+capture を有効にしてデプロイすると、デプロイスクリプトがランダムな capture トークンを 1 つ作り、`.capture-token`（git の対象外）に保存します。比較クライアントはこれを使って sample-api の記録を読みます。トークンは sample-api のタスク定義に平文で入るため、これは秘密ではなく、capture を気軽に読めないようにする程度のくぎりです。
+
+`INBOUND_CIDR` は 8080 番ポートに接続できるアドレスの範囲です。タスクは公開 IP を持つため、実験のとき以外は自分のネットワークに絞ってください。
 
 ## 使い方
 
 ### テスト
 
 ```sh
-make test
+task test
 ```
 
 165 件のテストが走ります。中心は [GatewayTransparencyTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java) で、同じリクエストを生ソケットで上流へ直接送った場合と gateway 経由で送った場合を比べ、上流が受け取ったバイト列とクライアントが受け取ったレスポンスが一致することを確かめます。クエリの再エンコード、ヘッダーの順序と大文字小文字、`Content-Type` のパラメータの書き方、chunked と Content-Length の使い分け、gzip、304、HEAD、CORS プリフライトなどを含みます。
 
-テストクラスは互いに並行で走ります（JUnit の並列実行、クラス単位。標準出力を捕まえる [GatewayLogTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java) だけは `@Isolated` で単独）。また、`verify` の最初で Spotless が未使用 import を取り除き、コードを整形してからコンパイルします。整形だけを先に掛けるには `make format` を、コミット済みソースの検査には `./mvnw spotless:check` を使います。
+テストクラスは互いに並行で走ります（JUnit の並列実行、クラス単位。標準出力を捕まえる [GatewayLogTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java) だけは `@Isolated` で単独）。また、`verify` の最初で Spotless が未使用 import を取り除き、コードを整形してからコンパイルします。整形だけを先に掛けるには `task format` を、コミット済みソースの検査には `./mvnw spotless:check` を使います。
 
 ### ローカルで旧新比較（AWS なし）
 
 ```sh
-make compare
+task compare
 ```
 
 sample-api、gateway、JMeter を Compose で起動し、旧クライアント（sample-api へ直接）と新クライアント（gateway 経由、`additional` 付き）を同じテスト計画で 1 回ずつ流して比べます。最後に `old/new comparison: 28 of 28 requests identical` と出れば一致です。
@@ -109,15 +113,17 @@ sample-api、gateway、JMeter を Compose で起動し、旧クライアント�
 ### ローカルの AWS エミュレーターへデプロイ
 
 ```sh
-make emulator-up   # Floci を起動（http://localhost:4566）
-make deploy GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true   # イメージを作って ECR に push し、CloudFormation をデプロイ
-make client        # JMeter を ECS タスクとして 1 回実行
-make verify        # S3 の全ログと CloudWatch Logs のエラーログを検査
-make destroy       # スタックを削除
-make emulator-down # エミュレーターを削除
+task emulator:up   # Floci を起動（http://localhost:4566）
+task deploy GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true   # イメージを作って ECR に push し、CloudFormation をデプロイ
+task client        # JMeter の比較を手元から 1 回実行
+task verify        # S3 の全ログと CloudWatch Logs のエラーログを検査
+task destroy       # スタックを削除
+task emulator:down # エミュレーターを削除
 ```
 
-`make deploy` に何も渡さなければ wiretap と request capture は無効のままデプロイされます。そのとき `make client` はクライアント用のタスクがないため終了コード 2 で止まります。
+`task all:local` で上のうち起動から検査までをまとめて実行できます。
+
+`task deploy` に何も渡さなければ wiretap と request capture は無効のままデプロイされます。そのとき `task client` は capture がないため終了コード 2 で止まります。
 
 FireLens はアプリのコンテナのログを Docker の fluentd ログドライバーでログルーターに渡します。Podman にはこのドライバーがないため、エミュレーターは Docker エンジン（`docker:dind`）の中で Floci を動かします。Docker のホストでも同じ手順で動きます。
 
@@ -126,22 +132,31 @@ FireLens はアプリのコンテナのログを Docker の fluentd ログドラ
 ```sh
 aws login                       # または AWS_PROFILE に SSO などのプロファイル名
 sed -i 's/^TARGET=.*/TARGET=aws/' .env
-make deploy                     # wiretap と request capture は無効のままデプロイ
-make deploy client verify \    # 旧新比較とログを検証するときは両方を有効にしてデプロイし直す
+task deploy                     # wiretap と request capture は無効のままデプロイ
+task deploy client verify \    # 旧新比較とログを検証するときは両方を有効にしてデプロイし直す
     GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
-make deploy                     # 検証が済んだら両方を無効に戻す
-make destroy                    # 終わったら削除
+task deploy                     # 検証が済んだら両方を無効に戻す
+task destroy                    # 終わったら削除
 ```
+
+AWS では各タスクが公開 IP を持ち、`task client` はそのアドレスへ、手元のマシンから JMeter を実行します。ECS 側にクライアント用のタスクはありません。
 
 ### 費用
 
-既定の構成がこの構成の最小です。t3.small 2 台と、CloudWatch Logs のインターフェイス VPC エンドポイント 1 つが主な費用です。
+既定の構成がこの構成の最小です。主な費用は EC2 の t3.small 1 台だけです。
 
-- **EC2 は t3.small 2 台が最小です**。タスクごとに ENI を 1 つ使い、t3.small 1 台にはタスクが 2 つまでしか入らないためです。1 台だと 2 つのサービスは収まっても、ローリング更新の途中でタスクが 3 つ必要になり、更新が止まります
-- **Secrets Manager のシークレットと JMeter のクライアント用タスクは、request capture を有効にしたときだけ作られます**。既定では作られません
+- **EC2 は t3.small 1 台です**。タスクごとに ENI を 1 つ使い、t3.small 1 台にはタスクが 2 つまで入ります。sample-api と gateway でちょうど 2 つです。空きがないため、ローリング更新では更新される側のサービスが一度止まってから新しいタスクが起動します。止めずに更新したいときは `INSTANCE_COUNT=2` にしてください
+- **VPC エンドポイントは S3 のゲートウェイエンドポイントだけです**（無料）。タスクは公開 IP で AWS の各サービスと話すため、有料のインターフェイスエンドポイントはありません
+- **Secrets Manager と JMeter のクライアント用タスクはありません**。比較クライアントは手元で動かします
 - **ログは最大 1 日で消えます**。S3 の全ログバケットと、CloudWatch Logs のロググループ 2 つ（エラー用と、ログルーター自身の出力用）が対象です。CloudWatch Logs には 2 日という選択肢がないため、両方とも 1 日にしています
 
-使わないときは `make destroy` で消すのが一番安くなります。
+使わないときは `task destroy` で消すのが一番安くなります。
+
+### VS Code での実行と様子の見方
+
+- **タスクの実行**: メニューの Terminal → Run Task から、`task deploy`、`task client`、`task verify` などを選べます（[.vscode/tasks.json](.vscode/tasks.json)）。出力はターミナルに流れます
+- **AWS へのデプロイの様子**: AWS Toolkit の拡張機能で、CloudFormation のスタックと ECS のサービス、CloudWatch Logs のロググループを見られます
+- **CI と release の様子**: GitHub Actions の拡張機能でワークフロー実行の一覧とログを、GitHub Pull Requests の拡張機能で PR のチェック結果を見られます
 
 ## CI / CD
 
@@ -156,7 +171,7 @@ main への push ごとに GitHub Actions が次を行います（[.github/workf
 
 ## 検証結果（2026-12-13、ローカルの AWS エミュレーター）
 
-`make emulator-up deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true` の結果です。ECS（EC2 起動タイプ、Amazon Linux 2023 の ECS 最適化 AMI）に sample-api と gateway をサービスとして載せ、JMeter を ECS タスクとして流しました。
+`task emulator:up` → `task deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true` の結果です。ECS（EC2 起動タイプ、Amazon Linux 2023 の ECS 最適化 AMI）に sample-api と gateway をサービスとして載せ、JMeter はエミュレーターのネットワーク内で 1 回流しました。
 
 | 確認 | 結果 |
 | --- | --- |

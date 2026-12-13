@@ -2,6 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "task: list tasks",
+      "type": "shell",
+      "command": "task",
+      "problemMatcher": []
+    },
+    {
       "label": "mvn: verify",
       "type": "shell",
       "command": "./mvnw -B verify",
@@ -18,19 +24,32 @@
     {
       "label": "compose: compare old and new (JMeter)",
       "type": "shell",
-      "command": "make compare",
+      "command": "task compare",
       "problemMatcher": []
     },
     {
       "label": "emulator: start Floci",
       "type": "shell",
-      "command": "make emulator-up",
+      "command": "task emulator:up",
       "problemMatcher": []
     },
     {
-      "label": "emulator: deploy and verify",
+      "label": "deploy: to TARGET, wiretap and capture off",
       "type": "shell",
-      "command": "make deploy verify",
+      "command": "task deploy",
+      "problemMatcher": []
+    },
+    {
+      "label": "deploy: to TARGET, then compare and verify the logs",
+      "type": "shell",
+      "command": "task deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true",
+      "group": { "kind": "test" },
+      "problemMatcher": []
+    },
+    {
+      "label": "destroy: delete the stacks from TARGET",
+      "type": "shell",
+      "command": "task destroy",
       "problemMatcher": []
     }
   ]

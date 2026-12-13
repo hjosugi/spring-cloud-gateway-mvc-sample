@@ -6,6 +6,8 @@
     "redhat.vscode-xml",
     "ms-azuretools.vscode-containers",
     "amazonwebservices.aws-toolkit-vscode",
-    "editorconfig.editorconfig"
+    "editorconfig.editorconfig",
+    "github.vscode-github-actions",
+    "github.vscode-pull-request-github"
   ]
 }

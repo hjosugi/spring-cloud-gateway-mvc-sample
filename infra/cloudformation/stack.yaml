@@ -2,6 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   spring-cloud-gateway-mvc-sample. sample-api and the gateway in front of it as ECS services on EC2
   (Amazon Linux 2023), with FireLens sending every log line to S3 and errors to CloudWatch Logs.
+  Each task has a public address, so the old/new comparison runs from the operator's own machine and
+  the stack needs neither a client task, a secret, nor VPC endpoints.
 
 Parameters:
   ProjectName:
@@ -20,25 +22,29 @@ Parameters:
     Default: t3.small
   InstanceCount:
     Description: >-
-      Container instances. Each task has its own network interface (awsvpc); a t3.small holds two tasks,
-      so two instances leave room for both services, the client run and one rolling replacement.
+      Container instances. Each task has its own network interface (awsvpc) and a t3.small holds two
+      tasks, which is what the two services need. During a rolling update the service being updated is
+      then stopped before its replacement starts. A second instance lets the replacement start first.
     Type: Number
-    Default: 2
+    Default: 1
     MinValue: 1
     MaxValue: 6
   ServiceNamespace:
     Description: Private DNS namespace in which the services find each other.
     Type: String
     Default: svc.internal
+  InboundCidr:
+    Description: >-
+      Addresses that may reach the services on port 8080, such as the machine running the comparison.
+      The tasks have public addresses, so narrow this to your own network outside an experiment.
+    Type: String
+    Default: 0.0.0.0/0
   SampleApiImage:
     Type: String
   GatewayImage:
     Type: String
   LogRouterImage:
     Type: String
-  ClientImage:
-    Type: String
-    Description: The JMeter client image. Used only when the request capture is on.
   LogS3Endpoint:
     Description: S3 endpoint for the log router. Empty means the region's own endpoint.
     Type: String
@@ -51,12 +57,6 @@ Parameters:
     Type: String
     Default: "On"
     AllowedValues: ["On", "Off"]
-  CreateVpcEndpoints:
-    Description: >-
-      Tasks have no public address. The log router reaches S3 and CloudWatch Logs through VPC endpoints.
-    Type: String
-    Default: "true"
-    AllowedValues: ["true", "false"]
   GatewayMaskKeys:
     Type: String
     Default: password
@@ -70,16 +70,22 @@ Parameters:
   SampleApiCaptureEnabled:
     Description: >-
       sample-api keeps each received request line and header in memory, readable with the capture token,
-      for the old/new comparison. Off unless switched on, for a test environment only. The client task and
-      the capture token exist only while it is on.
+      for the old/new comparison. Off unless switched on, for a test environment only.
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
+  SampleApiCaptureToken:
+    Description: >-
+      The token with which the comparison reads the capture. Needed while the capture is on. It is a
+      random value from the deployment script, not a secret: anyone who can read the task definition
+      of sample-api can read it.
+    Type: String
+    Default: ""
+    NoEcho: true
 
 Conditions:
   RegionS3Endpoint: !Equals [!Ref LogS3Endpoint, ""]
   RegionCloudWatchEndpoint: !Equals [!Ref LogCloudWatchEndpoint, ""]
-  WithVpcEndpoints: !Equals [!Ref CreateVpcEndpoints, "true"]
   WithCapture: !Equals [!Ref SampleApiCaptureEnabled, "true"]
 
 Resources:
@@ -159,10 +165,23 @@ Resources:
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Tasks. Only other tasks of this stack may connect, on the service port.
+      GroupDescription: Tasks. Only the comparison machine and other tasks of this stack may connect.
       VpcId: !Ref Vpc
       SecurityGroupEgress:
-        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: other tasks and the VPC endpoints }
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+          Description: other tasks, the endpoints of AWS and image pulls
+
+  # The comparison reaches both services from outside, on their public addresses.
+  ClientToTasks:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskSecurityGroup
+      CidrIp: !Ref InboundCidr
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      Description: the old/new comparison to gateway and sample-api
 
   TaskToTask:
     Type: AWS::EC2::SecurityGroupIngress
@@ -172,36 +191,16 @@ Resources:
       IpProtocol: tcp
       FromPort: 8080
       ToPort: 8080
-      Description: client to gateway and sample-api, gateway to sample-api
+      Description: gateway to sample-api
 
-  EndpointSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Condition: WithVpcEndpoints
-    Properties:
-      GroupDescription: CloudWatch Logs endpoint, for the log routers.
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref TaskSecurityGroup }
-
+  # The gateway to S3 costs nothing, and keeps the log router's uploads off the public address.
   S3Endpoint:
     Type: AWS::EC2::VPCEndpoint
-    Condition: WithVpcEndpoints
     Properties:
       VpcId: !Ref Vpc
       ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
       VpcEndpointType: Gateway
       RouteTableIds: [!Ref RouteTable]
-
-  LogsEndpoint:
-    Type: AWS::EC2::VPCEndpoint
-    Condition: WithVpcEndpoints
-    Properties:
-      VpcId: !Ref Vpc
-      ServiceName: !Sub "com.amazonaws.${AWS::Region}.logs"
-      VpcEndpointType: Interface
-      PrivateDnsEnabled: true
-      SubnetIds: [!Ref SubnetA]
-      SecurityGroupIds: [!Ref EndpointSecurityGroup]
 
   # ------------------------------------------------------------------------------------------------- logs
   LogBucket:
@@ -237,17 +236,6 @@ Resources:
       LogGroupName: !Sub "/${ProjectName}/log-router"
       RetentionInDays: 1
 
-  # ----------------------------------------------------------------------------------------------- secrets
-  CaptureToken:
-    Type: AWS::SecretsManager::Secret
-    Condition: WithCapture
-    Properties:
-      Name: !Sub "${ProjectName}/capture-token"
-      Description: Reads sample-api's request capture, which the old/new comparison uses.
-      GenerateSecretString:
-        PasswordLength: 40
-        ExcludePunctuation: true
-
   # ------------------------------------------------------------------------------------------------- roles
   InstanceRole:
     Type: AWS::IAM::Role
@@ -274,18 +262,6 @@ Resources:
           - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-
-  # The tasks read the capture token only while the capture is on.
-  CaptureTokenPolicy:
-    Type: AWS::IAM::Policy
-    Condition: WithCapture
-    Properties:
-      PolicyName: !Sub "${ProjectName}-capture-token"
-      Roles: [!Ref TaskExecutionRole]
-      PolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref CaptureToken }
 
   # The log router writes with the task role (not the execution role).
   TaskRole:
@@ -411,11 +387,8 @@ Resources:
           Environment:
             - { Name: LOG_FORMAT, Value: logstash }
             - { Name: SAMPLE_API_CAPTURE_ENABLED, Value: !Ref SampleApiCaptureEnabled }
-          Secrets:
-            - !If
-              - WithCapture
-              - { Name: SAMPLE_API_CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
-              - !Ref AWS::NoValue
+            # A random value from the deployment script, empty while the capture is off.
+            - { Name: SAMPLE_API_CAPTURE_TOKEN, Value: !If [WithCapture, !Ref SampleApiCaptureToken, ""] }
           HealthCheck:
             Command: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
             Interval: 10
@@ -511,60 +484,6 @@ Resources:
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: gateway
 
-  # The comparison client reads the request capture, so it exists only while the capture is on.
-  ClientTask:
-    Type: AWS::ECS::TaskDefinition
-    Condition: WithCapture
-    Properties:
-      Family: !Sub "${ProjectName}-client"
-      NetworkMode: awsvpc
-      RequiresCompatibilities: [EC2]
-      Cpu: "512"
-      Memory: "960"
-      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
-      TaskRoleArn: !GetAtt TaskRole.Arn
-      ContainerDefinitions:
-        - Name: client
-          Image: !Ref ClientImage
-          Essential: true
-          Memory: 768
-          Environment:
-            - { Name: SAMPLE_API_URL, Value: !Sub "http://sample-api.${ServiceNamespace}:8080" }
-            - { Name: GATEWAY_URL, Value: !Sub "http://gateway.${ServiceNamespace}:8080" }
-            - { Name: RESULTS_DIR, Value: /tmp/results }
-          Secrets:
-            - { Name: CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
-          DependsOn: [{ ContainerName: log_router, Condition: START }]
-          LogConfiguration: { LogDriver: awsfirelens }
-        - Name: log_router
-          Image: !Ref LogRouterImage
-          Essential: true
-          MemoryReservation: 64
-          User: "0"
-          FirelensConfiguration:
-            Type: fluentbit
-            Options:
-              config-file-type: file
-              config-file-value: /fluent-bit/etc/extra.conf
-              enable-ecs-log-metadata: "true"
-          Environment:
-            - { Name: AWS_REGION, Value: !Ref AWS::Region }
-            - { Name: LOG_BUCKET, Value: !Ref LogBucket }
-            - { Name: ERROR_LOG_GROUP, Value: !Ref ErrorLogGroup }
-            - Name: LOG_S3_ENDPOINT
-              Value: !If [RegionS3Endpoint, !Sub "https://s3.${AWS::Region}.${AWS::URLSuffix}", !Ref LogS3Endpoint]
-            - Name: LOG_CLOUDWATCH_ENDPOINT
-              Value: !If [RegionCloudWatchEndpoint, !Sub "https://logs.${AWS::Region}.${AWS::URLSuffix}", !Ref LogCloudWatchEndpoint]
-            - { Name: LOG_TLS, Value: !Ref LogTls }
-            # The router's own messages go to CloudWatch Logs, so only its errors are written.
-            - { Name: FLB_LOG_LEVEL, Value: error }
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref LogRouterLogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: client
-
   # --------------------------------------------------------------------------------------------- services
   SampleApiService:
     Type: AWS::ECS::Service
@@ -579,10 +498,12 @@ Resources:
         AwsvpcConfiguration:
           Subnets: [!Ref SubnetA, !Ref SubnetB]
           SecurityGroups: [!Ref TaskSecurityGroup]
-          AssignPublicIp: DISABLED
+          AssignPublicIp: ENABLED
       ServiceRegistries: [{ RegistryArn: !GetAtt SampleApiDiscovery.Arn }]
       DeploymentConfiguration:
-        MinimumHealthyPercent: 100
+        # With one instance there is no room for the replacement next to the running task,
+        # so the running task may be stopped first.
+        MinimumHealthyPercent: 0
         MaximumPercent: 200
         DeploymentCircuitBreaker: { Enable: true, Rollback: true }
 
@@ -599,10 +520,12 @@ Resources:
         AwsvpcConfiguration:
           Subnets: [!Ref SubnetA, !Ref SubnetB]
           SecurityGroups: [!Ref TaskSecurityGroup]
-          AssignPublicIp: DISABLED
+          AssignPublicIp: ENABLED
       ServiceRegistries: [{ RegistryArn: !GetAtt GatewayDiscovery.Arn }]
       DeploymentConfiguration:
-        MinimumHealthyPercent: 100
+        # With one instance there is no room for the replacement next to the running task,
+        # so the running task may be stopped first.
+        MinimumHealthyPercent: 0
         MaximumPercent: 200
         DeploymentCircuitBreaker: { Enable: true, Rollback: true }
 
@@ -611,9 +534,6 @@ Outputs:
     Value: !Ref Cluster
   CapacityProvider:
     Value: !Ref CapacityProvider
-  ClientTaskDefinition:
-    # Empty while the request capture is off, as there is no client task then.
-    Value: !If [WithCapture, !Ref ClientTask, ""]
   Subnets:
     Value: !Join [",", [!Ref SubnetA, !Ref SubnetB]]
   TaskSecurityGroup:
@@ -624,7 +544,3 @@ Outputs:
     Value: !Ref ErrorLogGroup
   LogRouterLogGroup:
     Value: !Ref LogRouterLogGroup
-  SampleApiUrl:
-    Value: !Sub "http://sample-api.${ServiceNamespace}:8080"
-  GatewayUrl:
-    Value: !Sub "http://gateway.${ServiceNamespace}:8080"
