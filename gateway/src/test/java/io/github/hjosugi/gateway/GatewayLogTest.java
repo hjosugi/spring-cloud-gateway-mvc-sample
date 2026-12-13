@@ -52,6 +52,7 @@ class GatewayLogTest {
 	static void properties(DynamicPropertyRegistry registry) {
 		registry.add("gateway.upstream.uri", () -> "http://127.0.0.1:" + upstream.port());
 		registry.add("management.server.port", () -> "0");
+		registry.add("gateway.wiretap.enabled", () -> "true");
 	}
 
 	@Test

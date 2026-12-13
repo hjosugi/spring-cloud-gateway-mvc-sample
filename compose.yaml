@@ -4,6 +4,8 @@
 #   make compare        build, start, run the client once, print the comparison
 #
 # Values come from .env when it exists (see .env.example); the defaults below work without one.
+# The request capture is on because the comparison reads it. The wiretap, which is unmasked, is off
+# unless GATEWAY_WIRETAP_ENABLED=true is set in .env.
 
 name: scg-mvc-sample
 
@@ -39,7 +41,7 @@ services:
     environment:
       SAMPLE_API_URI: http://sample-api:8080
       LOG_FORMAT: ${LOG_FORMAT:-logstash}
-      GATEWAY_WIRETAP_ENABLED: ${GATEWAY_WIRETAP_ENABLED:-true}
+      GATEWAY_WIRETAP_ENABLED: ${GATEWAY_WIRETAP_ENABLED:-false}
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-18090}:8080"
     depends_on:

@@ -1,4 +1,11 @@
 # Settings come from .env (see .env.example). TARGET=local uses the Floci emulator, TARGET=aws your account.
+#
+# The wiretap and sample-api's request capture write what was sent without masking, so they are off unless
+# set to true. The old/new comparison needs both:
+#
+#   make deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
+#
+# A value given on the make command line wins over the one in .env.
 SHELL := bash
 .DEFAULT_GOAL := help
 
@@ -32,7 +39,7 @@ emulator-status: ## Show the emulator and the task containers it runs
 deploy: ## Build, push and deploy to TARGET (local emulator or AWS)
 	infra/scripts/deploy.sh
 
-client: ## Run the JMeter client once as an ECS task and report the comparison
+client: ## Run the JMeter client once as an ECS task and report the comparison (needs the request capture on)
 	infra/scripts/run-client.sh
 
 verify: ## Check FireLens output: all logs in S3, errors only in CloudWatch Logs
@@ -41,4 +48,4 @@ verify: ## Check FireLens output: all logs in S3, errors only in CloudWatch Logs
 destroy: ## Delete the stacks from TARGET
 	infra/scripts/destroy.sh
 
-all-local: emulator-up deploy client verify ## Everything against the emulator
+all-local: emulator-up deploy client verify ## Everything against the emulator (wiretap and capture on)
