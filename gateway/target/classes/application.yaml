@@ -1,0 +1,95 @@
+# Every setting of the gateway is in this file. A value written as ${NAME:default} can be changed per
+# environment by setting the environment variable NAME; the others are changed here.
+
+spring:
+  application:
+    name: gateway
+  main:
+    # The banner is plain text; every line on stdout has to be one JSON log event.
+    banner-mode: "off"
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          # This servlet filter rebuilds form bodies from parsed parameters, which re-encodes them.
+          form-filter:
+            enabled: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+# The service port forwards every path, so the gateway's own endpoints live on a second port.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:logstash}
+  level:
+    root: ${LOG_LEVEL:INFO}
+
+gateway:
+  upstream:
+    # Name used for the upstream in log messages and in the ids of the log points.
+    name: ${SAMPLE_API_NAME:sample-api}
+    # Required. Scheme, host and port of the upstream, for example http://sample-api:8080.
+    # The path and query always come from the client's request.
+    uri: ${SAMPLE_API_URI}
+    connect-timeout: ${GATEWAY_UPSTREAM_CONNECT_TIMEOUT:5s}
+    response-timeout: ${GATEWAY_UPSTREAM_RESPONSE_TIMEOUT:60s}
+    max-connections: ${GATEWAY_UPSTREAM_MAX_CONNECTIONS:200}
+    # An idle pooled connection is checked before reuse, closed when idle this long, and never kept longer than its time to live.
+    validate-after-inactivity: ${GATEWAY_UPSTREAM_VALIDATE_AFTER_INACTIVITY:1s}
+    idle-timeout: ${GATEWAY_UPSTREAM_IDLE_TIMEOUT:30s}
+    time-to-live: ${GATEWAY_UPSTREAM_CONNECTION_TTL:5m}
+
+  # The member that the new client adds to its JSON request body and that the upstream must not receive.
+  additional:
+    enabled: ${GATEWAY_ADDITIONAL_ENABLED:true}
+    field: ${GATEWAY_ADDITIONAL_FIELD:additional}
+    # Only bodies of these types are searched for the member, and only they are read into memory.
+    # Every other body is streamed to the upstream as it arrives.
+    media-types: ${GATEWAY_ADDITIONAL_MEDIA_TYPES:application/json,application/*+json}
+    # A longer JSON body is refused with 413 instead of being held in memory.
+    max-body-size: ${GATEWAY_ADDITIONAL_MAX_BODY_SIZE:10MB}
+
+  # Masked log of the request and the response at the four points they pass.
+  exchange-log:
+    enabled: ${GATEWAY_EXCHANGE_LOG_ENABLED:true}
+    logger: ${GATEWAY_EXCHANGE_LOGGER:gateway.exchange}
+    # Names whose values are hidden in JSON bodies, form bodies, query strings and headers.
+    mask-keys: ${GATEWAY_MASK_KEYS:password}
+    # Headers whose values are hidden as well. Basic credentials are a password in Base64.
+    mask-headers: ${GATEWAY_MASK_HEADERS:Authorization,Proxy-Authorization,Cookie,Set-Cookie}
+    mask-value: ${GATEWAY_MASK_VALUE:****}
+    # Longer bodies are cut in the log. The forwarded body is never cut.
+    max-body-size: ${GATEWAY_LOG_MAX_BODY_SIZE:1MB}
+
+  # Unmasked log of the bytes on the gateway's sockets at the same four points.
+  wiretap:
+    enabled: ${GATEWAY_WIRETAP_ENABLED:true}
+    logger: ${GATEWAY_WIRETAP_LOGGER:gateway.wiretap}
+
+  # Header fields that belong to one connection (RFC 9110 section 7.6.1, RFC 2616 section 13.5.1).
+  # The gateway sets them itself on each side. Every other field is forwarded as it is.
+  hop-by-hop-headers:
+    - Connection
+    - Keep-Alive
+    - Proxy-Connection
+    - Proxy-Authenticate
+    - Proxy-Authorization
+    - TE
+    - Trailer
+    - Transfer-Encoding
+    - Upgrade

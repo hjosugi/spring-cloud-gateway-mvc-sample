@@ -1,0 +1,16 @@
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/Digests.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/SampleApiApplication.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/SampleApiSettings.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/capture/CaptureConfiguration.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/capture/CaptureController.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/capture/CaptureStore.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/capture/CapturedRequest.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/capture/RequestCaptureFilter.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/AccessLogFilter.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/ApiError.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/ApiException.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/ApiExceptionHandler.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/EchoController.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/FormController.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/HttpFeatureController.java
+/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/sample-api/src/main/java/io/github/hjosugi/sampleapi/web/UserController.java
