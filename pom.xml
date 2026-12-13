@@ -137,6 +137,16 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- テストの標準出力はファイル (target/surefire-reports/*-output.txt) に出す。失敗した
+                 テストの出力だけがコンソールに載る。wiretap のログをそのまま出すと 9MB 近く
+                 になり、CI のジョブが数十分遅れる -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <redirectTestOutputToFile>true</redirectTestOutputToFile>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
