@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Runs the JMeter client once as an ECS task in the cluster: the old run against sample-api, the new run
-# against the gateway, then the comparison. Exits with the client's exit status.
+# against the gateway, then the comparison. Exits with the client's exit status. The client task exists only
+# while sample-api's request capture is on (SAMPLE_API_CAPTURE_ENABLED=true), which the comparison reads.
 source "$(dirname "$0")/lib.sh"
 
 cluster="$(stack_output "${STACK_NAME}" ClusterName)"
 task_definition="$(stack_output "${STACK_NAME}" ClientTaskDefinition)"
+if [[ -z "${task_definition}" || "${task_definition}" == None ]]; then
+    echo "The stack ${STACK_NAME} has no client task: the request capture is off." >&2
+    echo "Deploy with it on, which creates the task: make deploy SAMPLE_API_CAPTURE_ENABLED=true" >&2
+    exit 2
+fi
 subnets="$(stack_output "${STACK_NAME}" Subnets)"
 security_group="$(stack_output "${STACK_NAME}" TaskSecurityGroup)"
 capacity_provider="$(stack_output "${STACK_NAME}" CapacityProvider)"

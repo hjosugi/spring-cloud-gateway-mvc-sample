@@ -4,12 +4,21 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Values given before the script runs (make deploy NAME=value, or the shell) win over .env.
+WIRETAP="${GATEWAY_WIRETAP_ENABLED-}"
+CAPTURE="${SAMPLE_API_CAPTURE_ENABLED-}"
 if [[ -f "${ROOT}/.env" ]]; then
     set -a
     # shellcheck disable=SC1091
     source "${ROOT}/.env"
     set +a
 fi
+if [[ -n "${WIRETAP}" ]]; then GATEWAY_WIRETAP_ENABLED="${WIRETAP}"; fi
+if [[ -n "${CAPTURE}" ]]; then SAMPLE_API_CAPTURE_ENABLED="${CAPTURE}"; fi
+
+# The wiretap and the request capture write what was sent without masking. They are off unless set to true.
+GATEWAY_WIRETAP_ENABLED="${GATEWAY_WIRETAP_ENABLED:-false}"
+SAMPLE_API_CAPTURE_ENABLED="${SAMPLE_API_CAPTURE_ENABLED:-false}"
 
 TARGET="${TARGET:-local}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
@@ -45,6 +54,11 @@ log() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
 stack_output() {
     aws cloudformation describe-stacks --stack-name "$1" \
         --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text
+}
+
+stack_parameter() {
+    aws cloudformation describe-stacks --stack-name "$1" \
+        --query "Stacks[0].Parameters[?ParameterKey=='$2'].ParameterValue" --output text
 }
 
 # Runs a docker command against the emulator's own Docker engine.

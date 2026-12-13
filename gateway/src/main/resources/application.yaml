@@ -77,8 +77,9 @@ gateway:
     max-body-size: ${GATEWAY_LOG_MAX_BODY_SIZE:1MB}
 
   # Unmasked log of the bytes on the gateway's sockets at the same four points.
+  # It is a test aid: off unless switched on, because it writes passwords as they were sent.
   wiretap:
-    enabled: ${GATEWAY_WIRETAP_ENABLED:true}
+    enabled: ${GATEWAY_WIRETAP_ENABLED:false}
     logger: ${GATEWAY_WIRETAP_LOGGER:gateway.wiretap}
 
   # Header fields that belong to one connection (RFC 9110 section 7.6.1, RFC 2616 section 13.5.1).

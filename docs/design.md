@@ -62,7 +62,7 @@ Spring MVC は CORS のプリフライト（`OPTIONS` と `Origin` と `Access-C
 
 ### wiretap（マスクなし）
 
-Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が使えますが、サーブレットのスタックにはありません。そこで gateway の 2 つのソケットを直接見ます。
+Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が使えますが、サーブレットのスタックにはありません。そこで gateway の 2 つのソケットを直接見ます。パスワードがそのまま残るため、`GATEWAY_WIRETAP_ENABLED=true` を指定したときだけ有効になります。
 
 - クライアント側: Tomcat の `NioChannel` を差し替え、ソケットから読んだバイトと書いたバイトを記録します（[WiretapNioChannel](../gateway/src/main/java/io/github/hjosugi/gateway/wiretap/WiretapNioChannel.java)）。管理ポート（8081）は対象外です。
 - sample-api 側: HttpClient のソケットを差し替えます（[WiretapSocket](../gateway/src/main/java/io/github/hjosugi/gateway/wiretap/WiretapSocket.java)）。
@@ -88,6 +88,7 @@ Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が�
 - タスクには公開 IP がないため、ログルーターは S3 のゲートウェイエンドポイントと CloudWatch Logs のインターフェイスエンドポイントを通ります
 - `awsvpc` ではタスクごとに ENI を使います。t3.small は 2 タスクまでなので、既定の 2 台で 2 サービス、クライアント 1 回、ローリング更新 1 タスク分を収めます
 - 比較用の capture トークンは Secrets Manager が生成し、実行ロールで各コンテナに渡します
+- wiretap（`GatewayWiretapEnabled`）と request capture（`SampleApiCaptureEnabled`）は既定で無効です。どちらもマスクしないためです。capture が有効なときだけ、クライアント用のタスク定義、capture トークン、トークンを読む権限が作られます
 
 ## 6. 旧新一致の確かめ方
 

@@ -38,6 +38,7 @@ Parameters:
     Type: String
   ClientImage:
     Type: String
+    Description: The JMeter client image. Used only when the request capture is on.
   LogS3Endpoint:
     Description: S3 endpoint for the log router. Empty means the region's own endpoint.
     Type: String
@@ -60,15 +61,26 @@ Parameters:
     Type: String
     Default: password
   GatewayWiretapEnabled:
-    Description: The wiretap logs request and response bytes unmasked. Turn it off outside a test environment.
+    Description: >-
+      The wiretap logs request and response bytes unmasked, passwords included. Off unless switched on,
+      for a test environment only.
     Type: String
-    Default: "true"
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  SampleApiCaptureEnabled:
+    Description: >-
+      sample-api keeps each received request line and header in memory, readable with the capture token,
+      for the old/new comparison. Off unless switched on, for a test environment only. The client task and
+      the capture token exist only while it is on.
+    Type: String
+    Default: "false"
     AllowedValues: ["true", "false"]
 
 Conditions:
   RegionS3Endpoint: !Equals [!Ref LogS3Endpoint, ""]
   RegionCloudWatchEndpoint: !Equals [!Ref LogCloudWatchEndpoint, ""]
   WithVpcEndpoints: !Equals [!Ref CreateVpcEndpoints, "true"]
+  WithCapture: !Equals [!Ref SampleApiCaptureEnabled, "true"]
 
 Resources:
   # ---------------------------------------------------------------------------------------------- network
@@ -225,6 +237,7 @@ Resources:
   # ----------------------------------------------------------------------------------------------- secrets
   CaptureToken:
     Type: AWS::SecretsManager::Secret
+    Condition: WithCapture
     Properties:
       Name: !Sub "${ProjectName}/capture-token"
       Description: Reads sample-api's request capture, which the old/new comparison uses.
@@ -258,12 +271,18 @@ Resources:
           - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-      Policies:
-        - PolicyName: capture-token
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref CaptureToken }
+
+  # The tasks read the capture token only while the capture is on.
+  CaptureTokenPolicy:
+    Type: AWS::IAM::Policy
+    Condition: WithCapture
+    Properties:
+      PolicyName: !Sub "${ProjectName}-capture-token"
+      Roles: [!Ref TaskExecutionRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref CaptureToken }
 
   # The log router writes with the task role (not the execution role).
   TaskRole:
@@ -388,9 +407,12 @@ Resources:
           PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
           Environment:
             - { Name: LOG_FORMAT, Value: logstash }
-            - { Name: SAMPLE_API_CAPTURE_ENABLED, Value: "true" }
+            - { Name: SAMPLE_API_CAPTURE_ENABLED, Value: !Ref SampleApiCaptureEnabled }
           Secrets:
-            - { Name: SAMPLE_API_CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
+            - !If
+              - WithCapture
+              - { Name: SAMPLE_API_CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
+              - !Ref AWS::NoValue
           HealthCheck:
             Command: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
             Interval: 10
@@ -486,8 +508,10 @@ Resources:
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: gateway
 
+  # The comparison client reads the request capture, so it exists only while the capture is on.
   ClientTask:
     Type: AWS::ECS::TaskDefinition
+    Condition: WithCapture
     Properties:
       Family: !Sub "${ProjectName}-client"
       NetworkMode: awsvpc
@@ -585,7 +609,8 @@ Outputs:
   CapacityProvider:
     Value: !Ref CapacityProvider
   ClientTaskDefinition:
-    Value: !Ref ClientTask
+    # Empty while the request capture is off, as there is no client task then.
+    Value: !If [WithCapture, !Ref ClientTask, ""]
   Subnets:
     Value: !Join [",", [!Ref SubnetA, !Ref SubnetB]]
   TaskSecurityGroup:

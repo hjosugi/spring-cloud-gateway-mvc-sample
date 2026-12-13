@@ -3,6 +3,7 @@ package io.github.hjosugi.sampleapi.capture;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,9 +15,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Reads back what {@link RequestCaptureFilter} recorded. Every call needs the
- * capture token.
+ * capture token. Component scanning registers this class, so it carries the
+ * same condition as {@link CaptureConfiguration}: without it the application
+ * would not start while the capture is off.
  */
 @RestController
+@ConditionalOnProperty(name = "sample-api.capture.enabled", havingValue = "true")
 public class CaptureController {
 
 	public static final String TOKEN_HEADER = "X-Capture-Token";

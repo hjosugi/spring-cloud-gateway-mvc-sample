@@ -71,6 +71,21 @@ cp .env.example .env   # .env は git の対象外
 
 主な値は [.env.example](.env.example) を見てください。アカウント ID やトークンをリポジトリに書く必要はありません。ECS 上の capture トークンは Secrets Manager が生成します。
 
+マスクしないログは 2 つあり、どちらも既定で無効です。
+
+| 設定 | 何をするか | 既定 |
+| --- | --- | --- |
+| `GATEWAY_WIRETAP_ENABLED` | gateway の wiretap。ソケットを通ったバイト列をマスクせずにログへ書く | `false` |
+| `SAMPLE_API_CAPTURE_ENABLED` | sample-api の request capture。受け取ったリクエスト行とヘッダーをメモリに保持する | `false` |
+
+旧新比較は両方を使うので、比較をするときは `.env` で `true` にするか、make のコマンドラインで渡します（`.env` より優先されます）。
+
+```sh
+make deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
+```
+
+`SAMPLE_API_CAPTURE_ENABLED=false` のときは、JMeter のクライアント用タスク定義と Secrets Manager の capture トークンは作られません。
+
 ## 使い方
 
 ### テスト
@@ -79,7 +94,7 @@ cp .env.example .env   # .env は git の対象外
 make test
 ```
 
-158 件のテストが走ります。中心は [GatewayTransparencyTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java) で、同じリクエストを生ソケットで上流へ直接送った場合と gateway 経由で送った場合を比べ、上流が受け取ったバイト列とクライアントが受け取ったレスポンスが一致することを確かめます。クエリの再エンコード、ヘッダーの順序と大文字小文字、`Content-Type` のパラメータの書き方、chunked と Content-Length の使い分け、gzip、304、HEAD、CORS プリフライトなどを含みます。
+165 件のテストが走ります。中心は [GatewayTransparencyTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java) で、同じリクエストを生ソケットで上流へ直接送った場合と gateway 経由で送った場合を比べ、上流が受け取ったバイト列とクライアントが受け取ったレスポンスが一致することを確かめます。クエリの再エンコード、ヘッダーの順序と大文字小文字、`Content-Type` のパラメータの書き方、chunked と Content-Length の使い分け、gzip、304、HEAD、CORS プリフライトなどを含みます。
 
 テストクラスは互いに並行で走ります（JUnit の並列実行、クラス単位。標準出力を捕まえる [GatewayLogTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java) だけは `@Isolated` で単独）。また、`verify` の最初で Spotless が未使用 import を取り除き、コードを整形してからコンパイルします。整形だけを先に掛けるには `make format` を、コミット済みソースの検査には `./mvnw spotless:check` を使います。
 
@@ -95,12 +110,14 @@ sample-api、gateway、JMeter を Compose で起動し、旧クライアント�
 
 ```sh
 make emulator-up   # Floci を起動（http://localhost:4566）
-make deploy        # イメージを作って ECR に push し、CloudFormation をデプロイ
+make deploy GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true   # イメージを作って ECR に push し、CloudFormation をデプロイ
 make client        # JMeter を ECS タスクとして 1 回実行
 make verify        # S3 の全ログと CloudWatch Logs のエラーログを検査
 make destroy       # スタックを削除
 make emulator-down # エミュレーターを削除
 ```
+
+`make deploy` に何も渡さなければ wiretap と request capture は無効のままデプロイされます。そのとき `make client` はクライアント用のタスクがないため終了コード 2 で止まります。
 
 FireLens はアプリのコンテナのログを Docker の fluentd ログドライバーでログルーターに渡します。Podman にはこのドライバーがないため、エミュレーターは Docker エンジン（`docker:dind`）の中で Floci を動かします。Docker のホストでも同じ手順で動きます。
 
@@ -109,7 +126,10 @@ FireLens はアプリのコンテナのログを Docker の fluentd ログドラ
 ```sh
 aws login                       # または AWS_PROFILE に SSO などのプロファイル名
 sed -i 's/^TARGET=.*/TARGET=aws/' .env
-make deploy client verify
+make deploy                     # wiretap と request capture は無効のままデプロイ
+make deploy client verify \    # 旧新比較とログを検証するときは両方を有効にしてデプロイし直す
+    GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
+make deploy                     # 検証が済んだら両方を無効に戻す
 make destroy                    # 終わったら削除
 ```
 
@@ -128,7 +148,7 @@ main への push ごとに GitHub Actions が次を行います（[.github/workf
 
 ## 検証結果（2026-12-13、ローカルの AWS エミュレーター）
 
-`make emulator-up deploy client verify` の結果です。ECS（EC2 起動タイプ、Amazon Linux 2023 の ECS 最適化 AMI）に sample-api と gateway をサービスとして載せ、JMeter を ECS タスクとして流しました。
+`make emulator-up deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true` の結果です。ECS（EC2 起動タイプ、Amazon Linux 2023 の ECS 最適化 AMI）に sample-api と gateway をサービスとして載せ、JMeter を ECS タスクとして流しました。
 
 | 確認 | 結果 |
 | --- | --- |
@@ -152,7 +172,7 @@ gateway は標準出力に JSON を 1 行 1 イベントで書きます（Spring
 {"message":"[2/4 gateway->sample-api] POST /api/login","point":"gateway_to_sample_api","exchange_id":"…","body":"{\"username\":\"alice\",\"password\":\"****\"}"}
 ```
 
-wiretap（`logger_name: gateway.wiretap`）は 1 回のソケットの読み書きごとに 1 イベントで、`wiretap_data` にバイト列をそのまま（UTF-8 として読めなければ Base64 で）入れます。`wiretap_seq` で順序を復元できます。wiretap はパスワードを含むので、テスト環境の外では `GATEWAY_WIRETAP_ENABLED=false` にしてください。
+wiretap（`logger_name: gateway.wiretap`）は 1 回のソケットの読み書きごとに 1 イベントで、`wiretap_data` にバイト列をそのまま（UTF-8 として読めなければ Base64 で）入れます。`wiretap_seq` で順序を復元できます。wiretap はパスワードを平文で含むため、既定で無効です。`GATEWAY_WIRETAP_ENABLED=true` にするのはテスト環境だけにしてください。
 
 ## ライセンス
 

@@ -21,12 +21,18 @@ declare -A REPOSITORY=(
 )
 REGISTRY="${REPOSITORY[gateway]%%/*}"
 
-log "building images"
+# The client compares the captured requests, so its image is needed only while the capture is on.
+images=(sample-api gateway log-router)
+if [[ "${SAMPLE_API_CAPTURE_ENABLED}" == true ]]; then images+=(client); fi
+
+log "building images (${images[*]}), wiretap ${GATEWAY_WIRETAP_ENABLED}, request capture ${SAMPLE_API_CAPTURE_ENABLED}"
 build() { "${CONTAINER_CLI}" build --quiet --format docker "$@" >/dev/null; }
 build --build-arg MODULE=sample-api -t "${REPOSITORY[sample-api]}:${TAG}" .
 build --build-arg MODULE=gateway -t "${REPOSITORY[gateway]}:${TAG}" .
 build -t "${REPOSITORY[log-router]}:${TAG}" infra/log-router
-build -t "${REPOSITORY[client]}:${TAG}" client
+if [[ " ${images[*]} " == *" client "* ]]; then
+    build -t "${REPOSITORY[client]}:${TAG}" client
+fi
 
 log "pushing to ${REGISTRY}"
 push_flags=()
@@ -34,7 +40,7 @@ if [[ "${TARGET}" == local ]]; then
     push_flags+=(--tls-verify=false)  # the emulator's registry speaks plain HTTP on loopback
 fi
 aws ecr get-login-password | "${CONTAINER_CLI}" login --username AWS --password-stdin "${push_flags[@]}" "${REGISTRY}" >/dev/null
-for name in sample-api gateway log-router client; do
+for name in "${images[@]}"; do
     "${CONTAINER_CLI}" push --quiet "${push_flags[@]}" "${REPOSITORY[${name}]}:${TAG}"
 done
 
@@ -49,7 +55,8 @@ overrides=(
     "VpcCidr=${VPC_CIDR:-10.42.0.0/16}"
     "EcsAmiId=${ECS_AMI_SSM_PARAMETER:-/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id}"
     "GatewayMaskKeys=${GATEWAY_MASK_KEYS:-password}"
-    "GatewayWiretapEnabled=${GATEWAY_WIRETAP_ENABLED:-true}"
+    "GatewayWiretapEnabled=${GATEWAY_WIRETAP_ENABLED}"
+    "SampleApiCaptureEnabled=${SAMPLE_API_CAPTURE_ENABLED}"
 )
 if [[ "${TARGET}" == local ]]; then
     # The log routers reach the emulator by its name on the emulator's Docker network, over plain HTTP.
