@@ -68,6 +68,8 @@ make test
 
 158 件のテストが走ります。中心は [GatewayTransparencyTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java) で、同じリクエストを生ソケットで上流へ直接送った場合と gateway 経由で送った場合を比べ、上流が受け取ったバイト列とクライアントが受け取ったレスポンスが一致することを確かめます。クエリの再エンコード、ヘッダーの順序と大文字小文字、`Content-Type` のパラメータの書き方、chunked と Content-Length の使い分け、gzip、304、HEAD、CORS プリフライトなどを含みます。
 
+テストクラスは互いに並行で走ります（JUnit の並列実行、クラス単位。標準出力を捕まえる [GatewayLogTest](gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java) だけは `@Isolated` で単独）。また、`verify` の最初で Spotless が未使用 import を取り除き、コードを整形してからコンパイルします。整形だけを先に掛けるには `make format` を、コミット済みソースの検査には `./mvnw spotless:check` を使います。
+
 ### ローカルで旧新比較（AWS なし）
 
 ```sh
@@ -99,6 +101,17 @@ make destroy                    # 終わったら削除
 ```
 
 既定の構成では t3.small 2 台、CloudWatch Logs のインターフェイス VPC エンドポイント 1 つなどに料金がかかります。
+
+## CI / CD
+
+main への push ごとに GitHub Actions が次を行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。
+
+| ジョブ | 内容 |
+| --- | --- |
+| Maven verify (Java 17) | Spotless の検査、全テスト |
+| CloudFormation lint | cfn-lint |
+| Old/new comparison with JMeter | Compose で起動し、28 リクエストの旧新比較 |
+| GitHub Release (exec jars) | 上の 3 つが通った後、実行可能 jar を添付した GitHub Release を作成（タグ `v<pom バージョン>`、常に main の最新に付け替え） |
 
 ## 検証結果（2026-12-13、ローカルの AWS エミュレーター）
 

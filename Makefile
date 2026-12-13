@@ -2,7 +2,7 @@
 SHELL := bash
 .DEFAULT_GOAL := help
 
-.PHONY: help test build compare compose-down emulator-up emulator-down emulator-status deploy client verify destroy all-local
+.PHONY: help format test build compare compose-down emulator-up emulator-down emulator-status deploy client verify destroy all-local
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'

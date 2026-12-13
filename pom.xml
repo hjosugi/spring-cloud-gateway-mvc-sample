@@ -47,6 +47,39 @@
 
     <build>
         <plugins>
+            <!-- unused import の削除と整形。verify の前の initialize で適用し、
+                 コミット済みソースの検査は ./mvnw spotless:check（CI で実行） -->
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>3.12.0</version>
+                <configuration>
+                    <!-- Eclipse JDT は javac の内部 API に依存しないため、どの JDK でも動く。
+                         既定のスタイルがインデント 4 スペース・行幅 120 で、このプロジェクトの流儀と一致する -->
+                    <java>
+                        <eclipse/>
+                        <importOrder/>
+                        <removeUnusedImports/>
+                        <formatAnnotations/>
+                    </java>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>format-sources</id>
+                        <phase>initialize</phase>
+                        <goals>
+                            <goal>apply</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>check-format</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- JDK 23 以降の javac ではアノテーション処理がデフォルトで無効のため、Lombok のために明示的に有効化する -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -7,22 +7,23 @@ import org.apache.tomcat.util.net.SocketBufferHandler;
 /** Tomcat endpoint whose plain-text connections are tapped. */
 final class WiretapNioEndpoint extends NioEndpoint {
 
-    private volatile Wiretap wiretap;
+	private volatile Wiretap wiretap;
 
-    Wiretap wiretap() {
-        return wiretap;
-    }
+	Wiretap wiretap() {
+		return wiretap;
+	}
 
-    void wiretap(Wiretap wiretap) {
-        this.wiretap = wiretap;
-    }
+	void wiretap(Wiretap wiretap) {
+		this.wiretap = wiretap;
+	}
 
-    @Override
-    protected NioChannel createChannel(SocketBufferHandler buffer) {
-        if (isSSLEnabled()) {
-            // With TLS the socket carries ciphertext, which a tap at this level cannot make readable.
-            return super.createChannel(buffer);
-        }
-        return new WiretapNioChannel(buffer, this);
-    }
+	@Override
+	protected NioChannel createChannel(SocketBufferHandler buffer) {
+		if (isSSLEnabled()) {
+			// With TLS the socket carries ciphertext, which a tap at this level cannot make
+			// readable.
+			return super.createChannel(buffer);
+		}
+		return new WiretapNioChannel(buffer, this);
+	}
 }
