@@ -1,6 +1,7 @@
 **/target/
 .git/
 .github/
+!.github/toolchains.xml
 .vscode/
 .idea/
 client/results/

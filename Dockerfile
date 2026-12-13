@@ -14,9 +14,14 @@ COPY gateway/pom.xml gateway/pom.xml
 COPY sample-api/src sample-api/src
 COPY gateway/src gateway/src
 ARG MODULE
-# Tests run in CI and with `make test`; the image build only packages.
+COPY .github/toolchains.xml /tmp/toolchains.xml
+# Tests run in CI and with `task test`; the image build only packages. The build compiles with JDK 17
+# through Maven Toolchains, which reads the JDK's location from ~/.m2/toolchains.xml.
 RUN --mount=type=cache,target=/root/.m2 \
-    ./mvnw -B -ntp -pl "${MODULE}" -am -DskipTests package \
+    mkdir -p /root/.m2 \
+    && sed "s|JDK17_HOME|$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")|" \
+        /tmp/toolchains.xml > /root/.m2/toolchains.xml \
+    && ./mvnw -B -ntp -pl "${MODULE}" -am -DskipTests package \
     && cp "${MODULE}"/target/"${MODULE}"-*-exec.jar /app.jar
 
 FROM public.ecr.aws/amazonlinux/amazonlinux:${AL2023_TAG}
