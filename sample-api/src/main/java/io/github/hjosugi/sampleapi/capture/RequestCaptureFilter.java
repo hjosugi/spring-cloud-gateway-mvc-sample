@@ -19,12 +19,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Records a request when it carries {@value #CAPTURE_ID_HEADER}. The old/new comparison sends the same id on the
  * direct call and on the call through the gateway, then reads both captures back and compares them.
  */
+@RequiredArgsConstructor
 public class RequestCaptureFilter extends OncePerRequestFilter {
 
     public static final String CAPTURE_ID_HEADER = "X-Capture-Id";
@@ -32,10 +35,6 @@ public class RequestCaptureFilter extends OncePerRequestFilter {
     public static final String CAPTURE_PATH_PREFIX = "/__capture/";
 
     private final CaptureStore store;
-
-    public RequestCaptureFilter(CaptureStore store) {
-        this.store = store;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

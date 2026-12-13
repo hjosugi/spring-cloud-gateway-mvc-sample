@@ -4,6 +4,7 @@
 # Floci runs ECS tasks as containers. FireLens hands each application container's output to the log
 # router through Docker's fluentd log driver, which Podman does not have, so Floci gets a real Docker
 # engine (docker:dind) to run its containers in. On a host with Docker this works the same way.
+# The emulated ECR registry speaks plain HTTP on loopback, so that engine is told to accept it.
 #
 #   emulator.sh up | down | status | docker <args>
 source "$(dirname "$0")/lib.sh"
@@ -16,7 +17,8 @@ up() {
             -p "127.0.0.1:${EMULATOR_PORT}:4566" -p "[::1]:${EMULATOR_PORT}:4566" \
             -e DOCKER_TLS_CERTDIR= \
             -v "${EMULATOR_CONTAINER}-data:/var/lib/docker" \
-            "${DIND_IMAGE}" >/dev/null
+            "${DIND_IMAGE}" \
+            --insecure-registry "${EMULATOR_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.localhost:${EMULATOR_PORT}" >/dev/null
     else
         "${CONTAINER_CLI}" start "${EMULATOR_CONTAINER}" >/dev/null
     fi

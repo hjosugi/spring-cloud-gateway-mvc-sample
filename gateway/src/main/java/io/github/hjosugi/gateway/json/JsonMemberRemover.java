@@ -4,10 +4,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Removes one member from the root object of a JSON text and keeps every other byte.
+ * Removes one member from the root object of a JSON text and keeps every other
+ * byte.
  *
- * <p>The cut takes the member together with the separator that only it needed, so a body to which a client
- * appended {@code ,"additional":"..."} comes back as the bytes it had before the member was added.
+ * <p>
+ * The cut takes the member together with the separator that only it needed, so
+ * a body to which a client
+ * appended {@code ,"additional":"..."} comes back as the bytes it had before
+ * the member was added.
  */
 public final class JsonMemberRemover {
 
@@ -15,8 +19,10 @@ public final class JsonMemberRemover {
     }
 
     /**
-     * Returns {@code json} without the root-level members called {@code name}. Returns the same array when
-     * {@code json} is not valid JSON, its root is not an object, or it has no such member. Members with that name
+     * Returns {@code json} without the root-level members called {@code name}.
+     * Returns the same array when
+     * {@code json} is not valid JSON, its root is not an object, or it has no such
+     * member. Members with that name
      * inside nested objects stay.
      */
     public static byte[] removeFromRoot(byte[] json, String name) {
@@ -24,6 +30,7 @@ public final class JsonMemberRemover {
         if (document.isEmpty()) {
             return json;
         }
+        // Get the root-level members of the JSON object
         List<JsonDocument.Member> root = document.get().members().stream().filter(m -> m.depth() == 1).toList();
         ByteRanges cuts = new ByteRanges();
         boolean keptBefore = false;
@@ -36,12 +43,10 @@ public final class JsonMemberRemover {
             if (keptBefore) {
                 // "a":1 [,"additional":"x"] -> the comma belonged to the removed member
                 cuts.cut(member.commaBefore(), member.valueEnd());
-            }
-            else if (i + 1 < root.size()) {
+            } else if (i + 1 < root.size()) {
                 // { ["additional":"x", ]"a":1 -> the following comma and spacing go with it
                 cuts.cut(member.nameStart(), root.get(i + 1).nameStart());
-            }
-            else {
+            } else {
                 // nothing is left in the object
                 cuts.cut(member.objectStart() + 1, member.objectEnd());
             }

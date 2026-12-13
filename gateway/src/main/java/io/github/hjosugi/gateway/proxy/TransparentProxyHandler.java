@@ -13,6 +13,8 @@ import io.github.hjosugi.gateway.logging.ExchangeLog;
 import io.github.hjosugi.gateway.logging.HeaderLine;
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.extern.slf4j.Slf4j;
+
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
@@ -22,8 +24,6 @@ import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.http.message.BasicClassicHttpRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,9 +40,8 @@ import org.springframework.web.servlet.function.ServerResponse;
  * body is handed on as the stream the container reads it from. Only the connection-level fields
  * (see {@link HopByHopHeaders}) and {@code Host} are set per hop.
  */
+@Slf4j
 public class TransparentProxyHandler implements HandlerFunction<ServerResponse> {
-
-    private static final Logger log = LoggerFactory.getLogger(TransparentProxyHandler.class);
 
     private final CloseableHttpClient client;
 

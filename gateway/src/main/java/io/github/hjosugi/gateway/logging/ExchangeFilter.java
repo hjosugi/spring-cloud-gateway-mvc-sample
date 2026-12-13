@@ -9,6 +9,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -18,13 +20,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>The filter does not read or wrap the request. A request without a body is logged at once; one with a body is
  * logged when the body has been read by whoever needs it.
  */
+@RequiredArgsConstructor
 public class ExchangeFilter extends OncePerRequestFilter {
 
     private final ExchangeLog exchangeLog;
-
-    public ExchangeFilter(ExchangeLog exchangeLog) {
-        this.exchangeLog = exchangeLog;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

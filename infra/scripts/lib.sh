@@ -15,7 +15,9 @@ TARGET="${TARGET:-local}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 STACK_NAME="${STACK_NAME:-scg-mvc-sample}"
 ECR_STACK_NAME="${STACK_NAME}-ecr"
-EMULATOR_PORT="${EMULATOR_PORT:-4566}"
+# The emulated ECR hands out image names with Floci's own port, so the host must use the same one.
+EMULATOR_PORT=4566
+EMULATOR_ACCOUNT_ID=000000000000
 FLOCI_IMAGE="${FLOCI_IMAGE:-docker.io/floci/floci:2.6.0}"
 DIND_IMAGE="${DIND_IMAGE:-docker.io/library/docker:29-dind}"
 EMULATOR_CONTAINER="${STACK_NAME}-emulator"

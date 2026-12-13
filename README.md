@@ -100,6 +100,21 @@ make destroy                    # 終わったら削除
 
 既定の構成では t3.small 2 台、CloudWatch Logs のインターフェイス VPC エンドポイント 1 つなどに料金がかかります。
 
+## 検証結果（2026-12-13、ローカルの AWS エミュレーター）
+
+`make emulator-up deploy client verify` の結果です。ECS（EC2 起動タイプ、Amazon Linux 2023 の ECS 最適化 AMI）に sample-api と gateway をサービスとして載せ、JMeter を ECS タスクとして流しました。
+
+| 確認 | 結果 |
+| --- | --- |
+| 旧（sample-api へ直接）と新（gateway 経由、`additional` 付き）の比較 | 28 件中 28 件一致 |
+| 4 点ログ | 28 件のやり取りすべてで 4 点がそろう。112 イベントに平文のパスワードなし |
+| `additional` | 1 点目（client → gateway）で 8 件、2 点目（gateway → sample-api）で 0 件 |
+| wiretap | 4 点すべてあり。平文のパスワードを含む（マスクしない） |
+| S3（FireLens の全ログ） | INFO、WARN、ERROR、JSON でない行のすべて |
+| CloudWatch Logs（エラー用） | 4 イベント、すべて ERROR |
+
+AWS の実アカウントへのデプロイは同じテンプレートとスクリプトで行えますが、まだ実行していません（[#1](https://github.com/hjosugi/spring-cloud-gateway-mvc-sample/issues/1)）。
+
 ## ログの形
 
 gateway は標準出力に JSON を 1 行 1 イベントで書きます（Spring Boot の structured logging、logstash 形式）。

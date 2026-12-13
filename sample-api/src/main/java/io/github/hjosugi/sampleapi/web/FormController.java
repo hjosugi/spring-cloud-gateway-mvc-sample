@@ -8,6 +8,8 @@ import java.util.Map;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,13 +21,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class FormController {
 
     private final UserController users;
-
-    FormController(UserController users) {
-        this.users = users;
-    }
 
     @PostMapping(path = "/form-login", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     UserController.LoginResponse formLogin(HttpServletRequest request) throws IOException {
