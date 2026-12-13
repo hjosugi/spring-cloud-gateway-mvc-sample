@@ -218,21 +218,24 @@ Resources:
         RestrictPublicBuckets: true
       OwnershipControls:
         Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      # Logs are kept for a day at most. S3 deletes an object at the first midnight UTC after this many days.
       LifecycleConfiguration:
         Rules:
-          - { Id: expire-logs, Status: Enabled, ExpirationInDays: 30 }
+          - { Id: expire-logs, Status: Enabled, ExpirationInDays: 1 }
+          - { Id: abort-uploads, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }
 
+  # One day is the shortest retention CloudWatch Logs offers; two is not a choice there.
   ErrorLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/${ProjectName}/errors"
-      RetentionInDays: 30
+      RetentionInDays: 1
 
   LogRouterLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/${ProjectName}/log-router"
-      RetentionInDays: 7
+      RetentionInDays: 1
 
   # ----------------------------------------------------------------------------------------------- secrets
   CaptureToken:
