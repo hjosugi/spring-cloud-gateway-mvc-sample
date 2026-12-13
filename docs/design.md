@@ -80,6 +80,8 @@ Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が�
 
 アプリは起動バナーを出さず（`spring.main.banner-mode: off`）、標準出力は JSON だけにしています。ログルーター自身のログは別のロググループに、エラーだけを出します。S3 と CloudWatch Logs へ書く権限はタスクロールにあります。
 
+ログは長く持ちません。S3 のバケットは 1 日で失効させ、CloudWatch Logs の 2 つのロググループの保持期間は 1 日（選べる最短）です。
+
 ## 5. AWS の構成
 
 - ECS の EC2 起動タイプ。インスタンスは Amazon Linux 2023 の ECS 最適化 AMI（公開 SSM パラメータから取得）
