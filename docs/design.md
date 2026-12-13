@@ -86,11 +86,11 @@ Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が�
 
 - ECS の EC2 起動タイプ。インスタンスは Amazon Linux 2023 の ECS 最適化 AMI（公開 SSM パラメータから取得）
 - ネットワークモードは `awsvpc`。サービス間は Cloud Map のプライベート DNS（`sample-api.svc.internal`、`gateway.svc.internal`）で名前解決し、間にロードバランサーを置きません（ロードバランサーがヘッダーを足すため）
-- タスクは外部に公開しません。JMeter もクラスター内の ECS タスクとして動かします
-- タスクには公開 IP がないため、ログルーターは S3 のゲートウェイエンドポイントと CloudWatch Logs のインターフェイスエンドポイントを通ります
-- `awsvpc` ではタスクごとに ENI を使います。t3.small は 2 タスクまでなので、既定の 2 台で 2 サービス、クライアント 1 回、ローリング更新 1 タスク分を収めます
-- 比較用の capture トークンは Secrets Manager が生成し、実行ロールで各コンテナに渡します
-- wiretap（`GatewayWiretapEnabled`）と request capture（`SampleApiCaptureEnabled`）は既定で無効です。どちらもマスクしないためです。capture が有効なときだけ、クライアント用のタスク定義、capture トークン、トークンを読む権限が作られます
+- タスクには公開 IP があります。旧新比較のクライアントは ECS に載せず、手元のマシンから 2 つのサービスの公開 IP に接続します。8080 番ポートに入れるアドレスの範囲は `InboundCidr` で絞れます
+- 公開 IP があるため、VPC エンドポイントは S3 のゲートウェイエンドポイント（無料）だけです。ログルーターは CloudWatch Logs には公開のエンドポイントへ送ります
+- `awsvpc` ではタスクごとに ENI を使い、t3.small 1 台にはタスクが 2 つまで入ります。既定は 1 台で、2 つのサービスでちょうど埋まります。ローリング更新のために空きがないため、`MinimumHealthyPercent` は 0 にしてあり、更新されるサービスは一度止まります
+- wiretap（`GatewayWiretapEnabled`）と request capture（`SampleApiCaptureEnabled`）は既定で無効です。どちらもマスクしないためです。capture が有効なときだけ、capture トークンが sample-api に渡ります。トークンはデプロイスクリプトが毎回引き直すランダムな値で、Secrets Manager は使いません（タスク定義に平文で入るため、秘密ではない）
+- ログの保持は短くしてあります。S3 のバケットは 1 日で失効し、CloudWatch Logs の 2 つのロググループの保持期間は 1 日です
 
 ## 6. 旧新一致の確かめ方
 
@@ -99,7 +99,7 @@ Spring Cloud Gateway を WebFlux で動かすと Reactor Netty の wiretap が�
 | ソケット | 上流が受け取ったバイト列（chunked 以外）、クライアントが受け取ったステータス行・全ヘッダー行・本文 | [GatewayTransparencyTest](../gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java)（83 ケース） |
 | ログ | 4 点ログのマスク、wiretap がワイヤーのバイト列を再現すること | [GatewayLogTest](../gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java) |
 | 実 API | JMeter の 28 リクエストで、クライアント側の差が `additional` だけであること、sample-api が受け取ったリクエスト（行、ヘッダー、本文の SHA-256）、クライアントが受け取ったレスポンス（ステータス行、ヘッダー、本文の SHA-256） | [client/compare.py](../client/compare.py) |
-| ECS | 上と同じ比較を ECS タスクで実行し、FireLens の出力（S3 に全ログ、CloudWatch Logs にエラーのみ）を確認 | [infra/scripts/verify-logs.sh](../infra/scripts/verify-logs.sh) |
+| ECS | デプロイした sample-api と gateway に対し、手元から同じ比較を実行し、FireLens の出力（S3 に全ログ、CloudWatch Logs にエラーのみ）を確認 | [infra/scripts/run-client.sh](../infra/scripts/run-client.sh)、[infra/scripts/verify-logs.sh](../infra/scripts/verify-logs.sh) |
 
 JMeter の比較では `Date`（応答した時刻）と、`Connection`、`Keep-Alive`（各クライアントの接続のこと）を除きます。
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks the logs of the last client run where FireLens put them:
+# Checks, after the last client run, the logs that FireLens put away:
 #   - S3 holds every log line: the four masked exchange-log points and, when the wiretap is switched on,
-#     the four unmasked wiretap points, plus the client's own comparison report;
+#     the four unmasked wiretap points;
 #   - CloudWatch Logs holds errors only.
+# The client runs on the operator's machine and prints its own comparison there.
 source "$(dirname "$0")/lib.sh"
 
 bucket="$(stack_output "${STACK_NAME}" LogBucket)"
@@ -30,12 +31,10 @@ import json
 import sys
 
 all_path, errors_path, wiretap_enabled = sys.argv[1], sys.argv[2], sys.argv[3] == "true"
-# A run id reads ecs-20261213T100758Z; its records carry an ISO date such as 2026-12-13T10:07:58.123Z.
-run_id = sys.argv[4]
-since = ""
-if len(run_id) == len("ecs-YYYYMMDDTHHMMSSZ") and run_id.startswith("ecs-"):
-    d = run_id[4:]
-    since = f"{d[0:4]}-{d[4:6]}-{d[6:8]}T{d[9:11]}:{d[11:13]}:{d[13:15]}"
+# A run id reads local-20261213T100758Z; its records carry an ISO date such as 2026-12-13T10:07:58.123Z.
+import re
+match = re.fullmatch(r"[a-z]+-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z", sys.argv[4].strip())
+since = "-".join(match.groups()[:3]) + "T" + ":".join(match.groups()[3:]) if match else ""
 records = []
 with open(all_path, encoding="utf-8") as handle:
     for line in handle:
@@ -53,7 +52,6 @@ def check(condition, message):
 exchange = [r for r in records if r.get("logger_name") == "gateway.exchange"]
 wiretap = [r for r in records if r.get("logger_name") == "gateway.wiretap"
            and str(r.get("date", ""))[:19] >= since]
-compare = [r for r in records if r.get("logger_name") == "client.compare"]
 
 by_id = collections.defaultdict(set)
 for record in exchange:
@@ -81,10 +79,6 @@ if wiretap_enabled:
     check(len(clear) > 0, f"wiretap: unmasked, {len(clear)} events carry a password in clear text")
 else:
     check(not wiretap, f"wiretap: switched off, {len(wiretap)} events written by the last run")
-
-summary = [r for r in compare if "old/new comparison" in r.get("message", "")]
-check(bool(summary) and summary[-1].get("mismatches") == 0,
-      f"client: {summary[-1]['message'] if summary else 'no comparison report found'}")
 
 levels = collections.Counter(r.get("level", r.get("source")) for r in records)
 check(levels.get("INFO", 0) > 0 and levels.get("ERROR", 0) > 0, f"S3 holds every level: {dict(levels)}")

@@ -44,17 +44,6 @@ Resources:
           "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
           "action":{"type":"expire"}}]}
 
-  ClientRepository:
-    Type: AWS::ECR::Repository
-    Properties:
-      RepositoryName: !Sub "${ProjectName}/client"
-      EmptyOnDelete: true
-      ImageScanningConfiguration: { ScanOnPush: true }
-      LifecyclePolicy:
-        LifecyclePolicyText: >-
-          {"rules":[{"rulePriority":1,"description":"keep the last 10 images",
-          "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
-          "action":{"type":"expire"}}]}
 
 Outputs:
   SampleApiRepositoryUri:
@@ -63,5 +52,3 @@ Outputs:
     Value: !GetAtt GatewayRepository.RepositoryUri
   LogRouterRepositoryUri:
     Value: !GetAtt LogRouterRepository.RepositoryUri
-  ClientRepositoryUri:
-    Value: !GetAtt ClientRepository.RepositoryUri

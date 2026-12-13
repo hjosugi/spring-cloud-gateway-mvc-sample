@@ -39,6 +39,7 @@ infra/cloudformation/packaged*.yaml
 .classpath
 .project
 .settings/
+__pycache__/
 .factorypath
 bin/
 .vscode/*
@@ -59,3 +60,5 @@ Thumbs.db
 
 # Editor search state of the github-issues skill
 issues.github-issues
+# Capture token of the last deployment with the request capture on, written by infra/scripts/deploy.sh
+.capture-token

@@ -1,0 +1,76 @@
+version: '3'
+
+env:
+  # The wiretap and sample-api's request capture write what was sent without masking, so they are off
+  # unless set to true. The old/new comparison needs both:
+  #
+  #   task deploy client verify GATEWAY_WIRETAP_ENABLED=true SAMPLE_API_CAPTURE_ENABLED=true
+  #
+  # The scripts in infra/scripts read these. A value given on the command line, or already set in the
+  # shell, wins over the one in .env.
+  GATEWAY_WIRETAP_ENABLED: '{{.GATEWAY_WIRETAP_ENABLED | default ""}}'
+  SAMPLE_API_CAPTURE_ENABLED: '{{.SAMPLE_API_CAPTURE_ENABLED | default ""}}'
+
+tasks:
+  default:
+    desc: List the available tasks
+    cmds: [task --list]
+    silent: true
+
+  format:
+    desc: Format the Java sources (Spotless)
+    cmds: [./mvnw -B spotless:apply]
+
+  test:
+    desc: Unit and integration tests (byte-level old/new comparison, masking, wiretap)
+    cmds: [./mvnw -B verify]
+
+  build:
+    desc: Build the application images locally
+    cmds: [podman-compose --profile client build]
+
+  compare:
+    desc: Local old/new comparison with JMeter, without AWS
+    cmds:
+      - podman-compose up -d --build --wait sample-api gateway
+      - podman-compose --profile client run --rm client
+
+  compose:down:
+    desc: Stop the local containers
+    cmds: [podman-compose --profile client down]
+
+  emulator:up:
+    desc: Start the local AWS emulator (Floci)
+    cmds: [infra/scripts/emulator.sh up]
+
+  emulator:down:
+    desc: Remove the local AWS emulator and its data
+    cmds: [infra/scripts/emulator.sh down]
+
+  emulator:status:
+    desc: Show the emulator and the task containers it runs
+    cmds: [infra/scripts/emulator.sh status]
+
+  deploy:
+    desc: Build, push and deploy sample-api and the gateway to TARGET (local emulator or AWS)
+    cmds: [infra/scripts/deploy.sh]
+
+  client:
+    desc: Run the JMeter comparison once from this machine (needs a deployment with the request capture on)
+    cmds: [infra/scripts/run-client.sh]
+
+  verify:
+    desc: Check FireLens output, all logs in S3 and errors only in CloudWatch Logs
+    cmds: [infra/scripts/verify-logs.sh]
+
+  destroy:
+    desc: Delete the stacks from TARGET
+    cmds: [infra/scripts/destroy.sh]
+
+  all:local:
+    desc: Deploy to the emulator, run the comparison and verify the logs, with the wiretap and capture on
+    cmds:
+      - task: emulator:up
+      - task: deploy
+      - task: client
+      - task: verify
