@@ -52,7 +52,6 @@ overrides=(
     "GatewayImage=${REPOSITORY[gateway]}:${TAG}"
     "LogRouterImage=${REPOSITORY[log-router]}:${TAG}"
     "InstanceType=${INSTANCE_TYPE:-t3.small}"
-    "InstanceCount=${INSTANCE_COUNT:-1}"
     "InboundCidr=${INBOUND_CIDR:-0.0.0.0/0}"
     "VpcCidr=${VPC_CIDR:-10.42.0.0/16}"
     "EcsAmiId=${ECS_AMI_SSM_PARAMETER:-/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id}"

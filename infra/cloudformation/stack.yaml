@@ -2,8 +2,10 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   spring-cloud-gateway-mvc-sample. sample-api and the gateway in front of it as ECS services on EC2
   (Amazon Linux 2023), with FireLens sending every log line to S3 and errors to CloudWatch Logs.
-  Each task has a public address, so the old/new comparison runs from the operator's own machine and
-  the stack needs neither a client task, a secret, nor VPC endpoints.
+  The two tasks share the one container instance and publish their ports on it: sample-api on 8080,
+  the gateway on 8081. The old/new comparison runs from the operator's own machine against the
+  instance's public address. The stack needs neither a client task, a secret, a load balancer, nor
+  paid VPC endpoints.
 
 Parameters:
   ProjectName:
@@ -20,23 +22,11 @@ Parameters:
   InstanceType:
     Type: String
     Default: t3.small
-  InstanceCount:
-    Description: >-
-      Container instances. Each task has its own network interface (awsvpc) and a t3.small holds two
-      tasks, which is what the two services need. During a rolling update the service being updated is
-      then stopped before its replacement starts. A second instance lets the replacement start first.
-    Type: Number
-    Default: 1
-    MinValue: 1
-    MaxValue: 6
-  ServiceNamespace:
-    Description: Private DNS namespace in which the services find each other.
-    Type: String
-    Default: svc.internal
   InboundCidr:
     Description: >-
-      Addresses that may reach the services on port 8080, such as the machine running the comparison.
-      The tasks have public addresses, so narrow this to your own network outside an experiment.
+      Addresses that may reach sample-api (port 8080) and the gateway (port 8081) on the container
+      instances, such as the machine running the comparison. The instances have public addresses, so
+      narrow this to your own network outside an experiment.
     Type: String
     Default: 0.0.0.0/0
   SampleApiImage:
@@ -115,7 +105,7 @@ Resources:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
       CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 4, 8]]
-      # Container instances need a public address to pull images; tasks get none.
+      # Container instances need a public address: they pull images, and the tasks reach AWS through it.
       MapPublicIpOnLaunch: true
       Tags: [{ Key: Name, Value: !Sub "${ProjectName}-a" }]
 
@@ -157,41 +147,15 @@ Resources:
   InstanceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Container instances. Nothing may connect in.
+      GroupDescription: Container instances. Only the comparison machine may connect to the two services.
       VpcId: !Ref Vpc
-      SecurityGroupEgress:
-        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: image pulls and the ECS control plane }
-
-  TaskSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: Tasks. Only the comparison machine and other tasks of this stack may connect.
-      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { CidrIp: !Ref InboundCidr, IpProtocol: tcp, FromPort: 8080, ToPort: 8080, Description: sample-api }
+        - { CidrIp: !Ref InboundCidr, IpProtocol: tcp, FromPort: 8081, ToPort: 8081, Description: gateway }
       SecurityGroupEgress:
         - IpProtocol: "-1"
           CidrIp: 0.0.0.0/0
-          Description: other tasks, the endpoints of AWS and image pulls
-
-  # The comparison reaches both services from outside, on their public addresses.
-  ClientToTasks:
-    Type: AWS::EC2::SecurityGroupIngress
-    Properties:
-      GroupId: !Ref TaskSecurityGroup
-      CidrIp: !Ref InboundCidr
-      IpProtocol: tcp
-      FromPort: 8080
-      ToPort: 8080
-      Description: the old/new comparison to gateway and sample-api
-
-  TaskToTask:
-    Type: AWS::EC2::SecurityGroupIngress
-    Properties:
-      GroupId: !Ref TaskSecurityGroup
-      SourceSecurityGroupId: !Ref TaskSecurityGroup
-      IpProtocol: tcp
-      FromPort: 8080
-      ToPort: 8080
-      Description: gateway to sample-api
+          Description: image pulls, logs and the ECS control plane
 
   # The gateway to S3 costs nothing, and keeps the log router's uploads off the public address.
   S3Endpoint:
@@ -318,9 +282,11 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
         Version: !GetAtt LaunchTemplate.LatestVersionNumber
-      MinSize: !Ref InstanceCount
-      MaxSize: !Ref InstanceCount
-      DesiredCapacity: !Ref InstanceCount
+      # One instance: the gateway reaches sample-api through the ports published on its own instance,
+      # so the two services must share the instance.
+      MinSize: 1
+      MaxSize: 1
+      DesiredCapacity: 1
       Tags:
         - { Key: Name, Value: !Sub "${ProjectName}-ecs", PropagateAtLaunch: true }
 
@@ -340,39 +306,12 @@ Resources:
       DefaultCapacityProviderStrategy:
         - { CapacityProvider: !Ref CapacityProvider, Weight: 1 }
 
-  # ------------------------------------------------------------------------------------- service discovery
-  Namespace:
-    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
-    Properties:
-      Name: !Ref ServiceNamespace
-      Vpc: !Ref Vpc
-
-  SampleApiDiscovery:
-    Type: AWS::ServiceDiscovery::Service
-    Properties:
-      Name: sample-api
-      NamespaceId: !Ref Namespace
-      DnsConfig:
-        RoutingPolicy: MULTIVALUE
-        DnsRecords: [{ Type: A, TTL: 10 }]
-      HealthCheckCustomConfig: { FailureThreshold: 1 }
-
-  GatewayDiscovery:
-    Type: AWS::ServiceDiscovery::Service
-    Properties:
-      Name: gateway
-      NamespaceId: !Ref Namespace
-      DnsConfig:
-        RoutingPolicy: MULTIVALUE
-        DnsRecords: [{ Type: A, TTL: 10 }]
-      HealthCheckCustomConfig: { FailureThreshold: 1 }
-
   # ----------------------------------------------------------------------------------------------- tasks
   SampleApiTask:
     Type: AWS::ECS::TaskDefinition
     Properties:
       Family: !Sub "${ProjectName}-sample-api"
-      NetworkMode: awsvpc
+      NetworkMode: bridge
       RequiresCompatibilities: [EC2]
       Cpu: "256"
       Memory: "640"
@@ -383,7 +322,8 @@ Resources:
           Image: !Ref SampleApiImage
           Essential: true
           Memory: 512
-          PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
+          # Published on the container instance, where the comparison reaches it.
+          PortMappings: [{ ContainerPort: 8080, HostPort: 8080, Protocol: tcp }]
           Environment:
             - { Name: LOG_FORMAT, Value: logstash }
             - { Name: SAMPLE_API_CAPTURE_ENABLED, Value: !Ref SampleApiCaptureEnabled }
@@ -430,7 +370,7 @@ Resources:
     Type: AWS::ECS::TaskDefinition
     Properties:
       Family: !Sub "${ProjectName}-gateway"
-      NetworkMode: awsvpc
+      NetworkMode: bridge
       RequiresCompatibilities: [EC2]
       Cpu: "256"
       Memory: "640"
@@ -441,10 +381,13 @@ Resources:
           Image: !Ref GatewayImage
           Essential: true
           Memory: 512
-          PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
+          PortMappings: [{ ContainerPort: 8080, HostPort: 8081, Protocol: tcp }]
+          # sample-api is published on the instance; host.docker.internal is the instance, as seen from a container.
+          ExtraHosts:
+            - { Hostname: host.docker.internal, IpAddress: host-gateway }
           Environment:
             - { Name: LOG_FORMAT, Value: logstash }
-            - { Name: SAMPLE_API_URI, Value: !Sub "http://sample-api.${ServiceNamespace}:8080" }
+            - { Name: SAMPLE_API_URI, Value: "http://host.docker.internal:8080" }
             - { Name: GATEWAY_MASK_KEYS, Value: !Ref GatewayMaskKeys }
             - { Name: GATEWAY_WIRETAP_ENABLED, Value: !Ref GatewayWiretapEnabled }
           HealthCheck:
@@ -494,12 +437,6 @@ Resources:
       TaskDefinition: !Ref SampleApiTask
       DesiredCount: 1
       CapacityProviderStrategy: [{ CapacityProvider: !Ref CapacityProvider, Weight: 1 }]
-      NetworkConfiguration:
-        AwsvpcConfiguration:
-          Subnets: [!Ref SubnetA, !Ref SubnetB]
-          SecurityGroups: [!Ref TaskSecurityGroup]
-          AssignPublicIp: ENABLED
-      ServiceRegistries: [{ RegistryArn: !GetAtt SampleApiDiscovery.Arn }]
       DeploymentConfiguration:
         # With one instance there is no room for the replacement next to the running task,
         # so the running task may be stopped first.
@@ -516,12 +453,6 @@ Resources:
       TaskDefinition: !Ref GatewayTask
       DesiredCount: 1
       CapacityProviderStrategy: [{ CapacityProvider: !Ref CapacityProvider, Weight: 1 }]
-      NetworkConfiguration:
-        AwsvpcConfiguration:
-          Subnets: [!Ref SubnetA, !Ref SubnetB]
-          SecurityGroups: [!Ref TaskSecurityGroup]
-          AssignPublicIp: ENABLED
-      ServiceRegistries: [{ RegistryArn: !GetAtt GatewayDiscovery.Arn }]
       DeploymentConfiguration:
         # With one instance there is no room for the replacement next to the running task,
         # so the running task may be stopped first.
@@ -534,10 +465,6 @@ Outputs:
     Value: !Ref Cluster
   CapacityProvider:
     Value: !Ref CapacityProvider
-  Subnets:
-    Value: !Join [",", [!Ref SubnetA, !Ref SubnetB]]
-  TaskSecurityGroup:
-    Value: !Ref TaskSecurityGroup
   LogBucket:
     Value: !Ref LogBucket
   ErrorLogGroup:

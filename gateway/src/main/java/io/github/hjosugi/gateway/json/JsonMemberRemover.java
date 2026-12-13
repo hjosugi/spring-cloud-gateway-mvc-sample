@@ -28,6 +28,7 @@ public final class JsonMemberRemover {
 		if (document.isEmpty()) {
 			return json;
 		}
+
 		// Get the root-level members of the JSON object
 		List<JsonDocument.Member> root = document.get().members().stream().filter(m -> m.depth() == 1).toList();
 		ByteRanges cuts = new ByteRanges();
