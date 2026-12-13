@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Template for ~/.m2/toolchains.xml in CI: the setup-java step sets JAVA_HOME
+     to the Corretto 17 that the whole build must use. Registered with
+     sed "s|JDK17_HOME|${JAVA_HOME}|" before the first Maven run. -->
+<toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+    <toolchain>
+        <type>jdk</type>
+        <provides>
+            <version>17</version>
+        </provides>
+        <configuration>
+            <jdkHome>JDK17_HOME</jdkHome>
+        </configuration>
+    </toolchain>
+</toolchains>

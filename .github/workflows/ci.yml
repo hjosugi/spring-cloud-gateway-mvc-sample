@@ -19,6 +19,10 @@ jobs:
           distribution: corretto
           java-version: "17"
           cache: maven
+      - name: Register the JDK as a Maven toolchain
+        run: |
+          mkdir -p ~/.m2
+          sed "s|JDK17_HOME|${JAVA_HOME}|" .github/toolchains.xml > ~/.m2/toolchains.xml
       # 直接ゴール呼び出しなので apply 実行は起きず、コミット済みの整形だけを検査する
       - run: ./mvnw -B -ntp spotless:check
       - run: ./mvnw -B -ntp verify
@@ -62,6 +66,10 @@ jobs:
           distribution: corretto
           java-version: "17"
           cache: maven
+      - name: Register the JDK as a Maven toolchain
+        run: |
+          mkdir -p ~/.m2
+          sed "s|JDK17_HOME|${JAVA_HOME}|" .github/toolchains.xml > ~/.m2/toolchains.xml
       - name: Package
         run: ./mvnw -B -ntp -DskipTests package
       - name: Assemble artifacts

@@ -2,6 +2,13 @@
   "java.configuration.updateBuildConfiguration": "automatic",
   "java.compile.nullAnalysis.mode": "automatic",
   "java.jdt.ls.lombokSupport.enabled": true,
+  "java.configuration.runtimes": [
+    {
+      "name": "JavaSE-17",
+      "path": "/home/hsugi/.local/jdks/temurin-17",
+      "default": true
+    }
+  ],
   "java.import.maven.enabled": true,
   "java.import.gradle.enabled": false,
   "java.maven.downloadSources": true,

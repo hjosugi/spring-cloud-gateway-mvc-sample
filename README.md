@@ -43,10 +43,23 @@ JMeter ──(new, +additional)──▶ gateway ──────▶ sample-ap
 
 ## 必要なもの
 
-- JDK 17 以上（ビルドは `--release 17`）。Maven は同梱の `./mvnw` を使います
-- Podman または Docker（Compose は `podman-compose` か `docker compose`）
+- **JDK 17**。コンパイルもテストも Maven Toolchains で JDK 17 に統一しています（pom.xml の `maven-toolchains-plugin`）。Maven 自体はどの JDK で動いても構いません
+  - mise を使う場合: リポジトリの [mise.toml](mise.toml) が JDK 17 を固定しています。`mise install` のあと、次のような `~/.m2/toolchains.xml` を用意してください
+
+    ```xml
+    <toolchains>
+      <toolchain>
+        <type>jdk</type>
+        <provides><version>17</version></provides>
+        <configuration><jdkHome>/home/YOU/.local/jdks/temurin-17</jdkHome></configuration>
+      </toolchain>
+    </toolchains>
+    ```
+
+  - CI では setup-java が入れた Corretto 17 を [.github/toolchains.xml](.github/toolchains.xml) から登録します
+- Podman または Docker（Compose は `podman-compose` か `docker compose`）。コンテナイメージも Corretto 17 です
 - AWS CLI v2、`jq`、Python 3
-- VS Code を使う場合は、開いたときに推奨拡張機能（Java、Spring Boot、YAML、XML、コンテナ、AWS Toolkit）が提案されます。起動構成は `.vscode/launch.json` にあります
+- VS Code を使う場合は、開いたときに推奨拡張機能（Java、Spring Boot、YAML、XML、コンテナ、AWS Toolkit）が提案されます。起動構成は `.vscode/launch.json`、言語サーバーが使う JDK は `.vscode/settings.json` の `java.configuration.runtimes` で JDK 17 に向けています
 
 ## 設定
 
