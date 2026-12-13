@@ -21,7 +21,7 @@
     </modules>
 
     <properties>
-        <java.version>25</java.version>
+        <java.version>17</java.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
     </properties>
 
@@ -37,8 +37,24 @@
         </dependencies>
     </dependencyManagement>
 
+    <dependencies>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+
     <build>
         <plugins>
+            <!-- JDK 23 以降の javac ではアノテーション処理がデフォルトで無効のため、Lombok のために明示的に有効化する -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <proc>full</proc>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>

@@ -13,10 +13,11 @@ import org.apache.hc.core5.http.message.BasicHeader;
 /**
  * Lays out the header lines of the request to the upstream.
  *
- * <p>The client's lines go out in the order and spelling they arrived in. Three of them describe this hop and get
- * this hop's value in their original place: {@code Host} names the upstream, and {@code Content-Length} or
- * {@code Transfer-Encoding} describe the body that is actually sent. Connection-level lines of the client are
- * left out, and the ones the HTTP client adds for its own connection come last.
+ * <p>The client's lines go out in the order and spelling they arrived in. Four of them describe this hop and get
+ * this hop's value in their original place: {@code Host} names the upstream, {@code Content-Length} or
+ * {@code Transfer-Encoding} describe the body that is actually sent, and {@code Connection} says whether this
+ * hop's connection stays open. The client's other connection-level lines are left out; a line this hop needs
+ * and the client did not send goes last.
  */
 final class OutgoingRequest {
 
@@ -55,6 +56,7 @@ final class OutgoingRequest {
         // line, neither does the forwarded request.
         String contentLength = bodyFraming ? value(request, HttpHeaders.CONTENT_LENGTH) : null;
         String transferEncoding = value(request, HttpHeaders.TRANSFER_ENCODING);
+        String connection = connection(value(request, HttpHeaders.CONNECTION));
 
         List<HeaderLine> lines = new ArrayList<>(received.size() + 2);
         for (HeaderLine line : received) {
@@ -76,6 +78,12 @@ final class OutgoingRequest {
                     transferEncoding = null;
                 }
             }
+            else if (line.is(HttpHeaders.CONNECTION)) {
+                if (connection != null) {
+                    lines.add(new HeaderLine(line.name(), connection));
+                    connection = null;
+                }
+            }
             else if (!hopByHop.contains(line.name())) {
                 lines.add(line);
             }
@@ -89,21 +97,16 @@ final class OutgoingRequest {
         if (transferEncoding != null) {
             lines.add(new HeaderLine(HttpHeaders.TRANSFER_ENCODING, transferEncoding));
         }
-        boolean awaitsContinue = "100-continue".equalsIgnoreCase(HeaderLine.first(received, HttpHeaders.EXPECT));
+        if (connection != null) {
+            lines.add(new HeaderLine(HttpHeaders.CONNECTION, connection));
+        }
         for (Header header : request.getHeaders()) {
             String name = header.getName();
-            if (name.equalsIgnoreCase(HttpHeaders.HOST) || name.equalsIgnoreCase(HttpHeaders.CONTENT_LENGTH)
-                    || name.equalsIgnoreCase(HttpHeaders.TRANSFER_ENCODING)) {
-                continue;
+            if (!name.equalsIgnoreCase(HttpHeaders.HOST) && !name.equalsIgnoreCase(HttpHeaders.CONTENT_LENGTH)
+                    && !name.equalsIgnoreCase(HttpHeaders.TRANSFER_ENCODING)
+                    && !name.equalsIgnoreCase(HttpHeaders.CONNECTION)) {
+                lines.add(new HeaderLine(name, header.getValue()));
             }
-            if (awaitsContinue && name.equalsIgnoreCase(HttpHeaders.CONNECTION)) {
-                // When the upstream refuses the expectation, the HTTP client would still send a short body to
-                // keep the connection usable, and to do that it would ask the client for the body. A connection
-                // that is closed afterwards needs no such repair.
-                lines.add(new HeaderLine(name, "close"));
-                continue;
-            }
-            lines.add(new HeaderLine(name, header.getValue()));
         }
 
         Header[] headers = new Header[lines.size()];
@@ -112,6 +115,24 @@ final class OutgoingRequest {
         }
         request.setHeaders(headers);
         this.sent = lines;
+    }
+
+    /**
+     * This hop's Connection value. The HTTP client asks for keep-alive; a client that closes its own connection
+     * gets a closed one upstream too. A request that waits for 100 Continue also closes: when the upstream refuses
+     * the expectation, the HTTP client would otherwise send a short body to keep the connection usable, and to do
+     * that it would ask the client for the body.
+     */
+    private String connection(String fromHttpClient) {
+        boolean awaitsContinue = "100-continue".equalsIgnoreCase(HeaderLine.first(received, HttpHeaders.EXPECT));
+        for (HeaderLine line : received) {
+            if (line.is(HttpHeaders.CONNECTION)) {
+                for (String token : line.value().split(",")) {
+                    awaitsContinue |= token.trim().equalsIgnoreCase("close");
+                }
+            }
+        }
+        return awaitsContinue ? "close" : fromHttpClient;
     }
 
     private static String value(HttpRequest request, String name) {

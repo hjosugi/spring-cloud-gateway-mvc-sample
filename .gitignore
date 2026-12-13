@@ -1,0 +1,58 @@
+# Build output
+target/
+*.class
+HELP.md
+
+# Maven wrapper downloads (the wrapper script fetches Maven itself)
+.mvn/wrapper/maven-wrapper.jar
+
+# Environment values: account ids, endpoints, tokens. Commit .env.example only.
+.env
+.env.*
+!.env.example
+*.env.local
+
+# Client runs: JMeter results and responses, which hold unmasked request and response bodies
+client/results/
+results/
+*.jtl
+jmeter.log
+
+# Logs pulled from the emulator or from AWS. Wiretap lines are unmasked and hold passwords.
+logs/
+*.log
+*.log.gz
+*.jsonl
+
+# Local AWS emulator state
+.floci/
+floci-data/
+
+# CloudFormation packaging output
+infra/cloudformation/packaged*.yaml
+
+# IDEs. The shared VS Code files are kept; personal ones are not.
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+.factorypath
+bin/
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/extensions.json
+.history/
+
+# OS files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+
+# Id of the last client run, written by infra/scripts/run-client.sh
+.last-client-run

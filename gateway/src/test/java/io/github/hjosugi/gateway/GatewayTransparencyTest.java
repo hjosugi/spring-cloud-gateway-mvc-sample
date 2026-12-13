@@ -173,6 +173,7 @@ class GatewayTransparencyTest {
         RawHttp.exchange(upstream.port(),
                 request(test.requestLine(), upstream.port(), test.headerLines(), test.oldBody(), test.chunked()));
         RawHttp.Message direct = upstream.onlyRequest().message();
+        byte[] directWire = upstream.onlyRequest().wire();
         upstream.clear();
 
         RawHttp.exchange(gatewayPort,
@@ -180,9 +181,16 @@ class GatewayTransparencyTest {
         RawHttp.Message throughGateway = upstream.onlyRequest().message();
 
         assertThat(throughGateway.canonical()).isEqualTo(direct.canonical());
-        // Host and the body framing keep the place the client gave them, so every line matches, not only the
-        // end-to-end ones. Connection is the one line each hop writes for itself.
-        assertThat(linesWithoutConnection(throughGateway)).isEqualTo(linesWithoutConnection(direct));
+        // Host, Connection and the body framing are this hop's, but keep the place and spelling the client gave
+        // them, so every header line matches, not only the end-to-end ones.
+        assertThat(lines(throughGateway)).isEqualTo(lines(direct));
+        if (!test.chunked()) {
+            // Without chunking the upstream receives the very same bytes. The one exception is optional
+            // whitespace around a header value, which is not part of the value (RFC 9110 section 5.5) and which
+            // every HTTP parser drops: "X-Empty:" arrives as "X-Empty: ".
+            assertThat(withoutOptionalWhitespace(upstream.onlyRequest().wire()))
+                    .isEqualTo(withoutOptionalWhitespace(directWire));
+        }
         if (test.oldBody() != null) {
             assertThat(throughGateway.body()).isEqualTo(test.oldBody());
         }
@@ -330,11 +338,15 @@ class GatewayTransparencyTest {
         assertThat(response.header("Content-Type")).isEqualTo("application/problem+json");
     }
 
-    private static java.util.List<String> linesWithoutConnection(RawHttp.Message message) {
-        return message.headers().stream()
-                .filter(header -> !header[0].equalsIgnoreCase("Connection"))
-                .map(header -> header[0] + ": " + header[1])
-                .toList();
+    private static String withoutOptionalWhitespace(byte[] wire) {
+        String text = new String(wire, StandardCharsets.ISO_8859_1);
+        int headEnd = text.indexOf("\r\n\r\n");
+        String head = text.substring(0, headEnd).replaceAll("(?m)^([^:\r\n]+):[ \t]*(.*?)[ \t]*$", "$1: $2");
+        return head + text.substring(headEnd);
+    }
+
+    private static java.util.List<String> lines(RawHttp.Message message) {
+        return message.headers().stream().map(header -> header[0] + ": " + header[1]).toList();
     }
 
     @Test

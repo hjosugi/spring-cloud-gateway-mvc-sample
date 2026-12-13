@@ -1,7 +1,0 @@
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/GatewayLogTest.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/GatewayTransparencyTest.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/json/JsonMemberRemoverTest.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/logging/SecretMaskerTest.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/support/GatewayTestSupport.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/support/RawHttp.java
-/mnt/data/repos/github.com/hjosugi/spring-cloud-gateway-mvc-sample/gateway/src/test/java/io/github/hjosugi/gateway/support/StubUpstream.java

@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "mvn: verify",
+      "type": "shell",
+      "command": "./mvnw -B verify",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "mvn: test gateway",
+      "type": "shell",
+      "command": "./mvnw -B -pl gateway test",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "compose: compare old and new (JMeter)",
+      "type": "shell",
+      "command": "make compare",
+      "problemMatcher": []
+    },
+    {
+      "label": "emulator: start Floci",
+      "type": "shell",
+      "command": "make emulator-up",
+      "problemMatcher": []
+    },
+    {
+      "label": "emulator: deploy and verify",
+      "type": "shell",
+      "command": "make deploy verify",
+      "problemMatcher": []
+    }
+  ]
+}

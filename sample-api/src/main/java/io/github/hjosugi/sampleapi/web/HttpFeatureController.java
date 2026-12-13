@@ -89,7 +89,7 @@ public class HttpFeatureController {
 
     @GetMapping("/large")
     ResponseEntity<byte[]> large(@RequestParam(defaultValue = "200000") int bytes) {
-        byte[] body = new byte[Math.clamp(bytes, 0, 5_000_000)];
+        byte[] body = new byte[Math.max(0, Math.min(bytes, 5_000_000))];
         for (int i = 0; i < body.length; i++) {
             body[i] = (byte) ('a' + (i % 26));
         }

@@ -1,0 +1,57 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "sample-api (8080)",
+      "request": "launch",
+      "projectName": "sample-api",
+      "mainClass": "io.github.hjosugi.sampleapi.SampleApiApplication",
+      "cwd": "${workspaceFolder}/sample-api",
+      "env": {
+        "SERVER_PORT": "8080",
+        "MANAGEMENT_PORT": "8081",
+        "LOG_FORMAT": "",
+        "SAMPLE_API_CAPTURE_ENABLED": "true",
+        "SAMPLE_API_CAPTURE_TOKEN": "local-capture-token"
+      },
+      "vmArgs": "-Dfile.encoding=UTF-8"
+    },
+    {
+      "type": "java",
+      "name": "gateway (8090 -> sample-api 8080)",
+      "request": "launch",
+      "projectName": "gateway",
+      "mainClass": "io.github.hjosugi.gateway.GatewayApplication",
+      "cwd": "${workspaceFolder}/gateway",
+      "env": {
+        "SERVER_PORT": "8090",
+        "MANAGEMENT_PORT": "8091",
+        "SAMPLE_API_URI": "http://localhost:8080",
+        "LOG_FORMAT": ""
+      },
+      "vmArgs": "-Dfile.encoding=UTF-8"
+    },
+    {
+      "type": "java",
+      "name": "gateway, JSON logs (8090 -> sample-api 8080)",
+      "request": "launch",
+      "projectName": "gateway",
+      "mainClass": "io.github.hjosugi.gateway.GatewayApplication",
+      "cwd": "${workspaceFolder}/gateway",
+      "env": {
+        "SERVER_PORT": "8090",
+        "MANAGEMENT_PORT": "8091",
+        "SAMPLE_API_URI": "http://localhost:8080"
+      },
+      "vmArgs": "-Dfile.encoding=UTF-8"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "sample-api + gateway",
+      "configurations": ["sample-api (8080)", "gateway (8090 -> sample-api 8080)"],
+      "stopAll": true
+    }
+  ]
+}

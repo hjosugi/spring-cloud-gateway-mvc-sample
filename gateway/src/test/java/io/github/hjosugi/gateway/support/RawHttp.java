@@ -95,7 +95,7 @@ public final class RawHttp {
             socket.connect(new InetSocketAddress("127.0.0.1", port), 5000);
             socket.setSoTimeout(20000);
             // Written on the side: a server may answer and close before it has read a large request.
-            Thread writer = Thread.ofVirtual().start(() -> {
+            Thread writer = new Thread(() -> {
                 try {
                     OutputStream out = socket.getOutputStream();
                     out.write(request);
@@ -104,7 +104,9 @@ public final class RawHttp {
                 catch (IOException ex) {
                     // the server stopped reading; its answer is still read below
                 }
-            });
+            }, "raw-http-writer");
+            writer.setDaemon(true);
+            writer.start();
             try {
                 return socket.getInputStream().readAllBytes();
             }

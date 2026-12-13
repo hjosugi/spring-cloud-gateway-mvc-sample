@@ -1,0 +1,59 @@
+{
+  "java.configuration.updateBuildConfiguration": "automatic",
+  "java.compile.nullAnalysis.mode": "automatic",
+  "java.import.maven.enabled": true,
+  "java.import.gradle.enabled": false,
+  "java.maven.downloadSources": true,
+  "java.saveActions.organizeImports": false,
+  "java.format.enabled": true,
+  "java.completion.importOrder": ["java", "javax", "jakarta", "", "org.springframework", "#"],
+  "java.test.config": {
+    "name": "default",
+    "vmArgs": ["-Dfile.encoding=UTF-8"]
+  },
+  "maven.executable.preferMavenWrapper": true,
+  "maven.view": "hierarchical",
+  "files.encoding": "utf8",
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.exclude": {
+    "**/target": true
+  },
+  "search.exclude": {
+    "**/target": true,
+    "**/results": true
+  },
+  "yaml.schemas": {
+    "https://raw.githubusercontent.com/awslabs/goformation/master/schema/cloudformation.schema.json": "infra/cloudformation/*.yaml"
+  },
+  "yaml.customTags": [
+    "!Ref",
+    "!Sub",
+    "!Sub sequence",
+    "!GetAtt",
+    "!GetAtt sequence",
+    "!If sequence",
+    "!Equals sequence",
+    "!Not sequence",
+    "!And sequence",
+    "!Or sequence",
+    "!Join sequence",
+    "!Select sequence",
+    "!Split sequence",
+    "!FindInMap sequence",
+    "!GetAZs",
+    "!ImportValue",
+    "!Base64",
+    "!Condition"
+  ],
+  "[java]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.rulers": [120]
+  },
+  "[yaml]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  }
+}

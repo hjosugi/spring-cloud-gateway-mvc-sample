@@ -1,0 +1,66 @@
+# Local run without AWS: sample-api, the gateway in front of it, and the JMeter client that compares
+# talking to sample-api directly (old) with talking to it through the gateway (new).
+#
+#   make compare        build, start, run the client once, print the comparison
+#
+# Values come from .env when it exists (see .env.example); the defaults below work without one.
+
+name: scg-mvc-sample
+
+x-app-health: &app-health
+  interval: 5s
+  timeout: 3s
+  retries: 30
+  start_period: 20s
+
+services:
+  sample-api:
+    build:
+      context: .
+      args:
+        MODULE: sample-api
+    image: localhost/scg-mvc-sample/sample-api:dev
+    environment:
+      SAMPLE_API_CAPTURE_ENABLED: "true"
+      SAMPLE_API_CAPTURE_TOKEN: ${SAMPLE_API_CAPTURE_TOKEN:-local-capture-token}
+      LOG_FORMAT: ${LOG_FORMAT:-logstash}
+    ports:
+      - "127.0.0.1:${SAMPLE_API_HOST_PORT:-18080}:8080"
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+
+  gateway:
+    build:
+      context: .
+      args:
+        MODULE: gateway
+    image: localhost/scg-mvc-sample/gateway:dev
+    environment:
+      SAMPLE_API_URI: http://sample-api:8080
+      LOG_FORMAT: ${LOG_FORMAT:-logstash}
+      GATEWAY_WIRETAP_ENABLED: ${GATEWAY_WIRETAP_ENABLED:-true}
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-18090}:8080"
+    depends_on:
+      sample-api:
+        condition: service_healthy
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+
+  client:
+    build:
+      context: client
+    image: localhost/scg-mvc-sample/client:dev
+    profiles: ["client"]
+    environment:
+      SAMPLE_API_URL: http://sample-api:8080
+      GATEWAY_URL: http://gateway:8080
+      CAPTURE_TOKEN: ${SAMPLE_API_CAPTURE_TOKEN:-local-capture-token}
+      RESULTS_DIR: /tmp/results
+    depends_on:
+      sample-api:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy

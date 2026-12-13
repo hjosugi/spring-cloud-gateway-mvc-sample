@@ -1,0 +1,602 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  spring-cloud-gateway-mvc-sample. sample-api and the gateway in front of it as ECS services on EC2
+  (Amazon Linux 2023), with FireLens sending every log line to S3 and errors to CloudWatch Logs.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: scg-mvc-sample
+    AllowedPattern: "^[a-z][a-z0-9-]{2,30}$"
+  VpcCidr:
+    Type: String
+    Default: 10.42.0.0/16
+  EcsAmiId:
+    Description: Amazon Linux 2023 ECS-optimized AMI, from the public SSM parameter.
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id
+  InstanceType:
+    Type: String
+    Default: t3.small
+  InstanceCount:
+    Description: >-
+      Container instances. Each task has its own network interface (awsvpc); a t3.small holds two tasks,
+      so two instances leave room for both services, the client run and one rolling replacement.
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 6
+  ServiceNamespace:
+    Description: Private DNS namespace in which the services find each other.
+    Type: String
+    Default: svc.internal
+  SampleApiImage:
+    Type: String
+  GatewayImage:
+    Type: String
+  LogRouterImage:
+    Type: String
+  ClientImage:
+    Type: String
+  LogS3Endpoint:
+    Description: S3 endpoint for the log router. Empty means the region's own endpoint.
+    Type: String
+    Default: ""
+  LogCloudWatchEndpoint:
+    Description: CloudWatch Logs endpoint for the log router. Empty means the region's own endpoint.
+    Type: String
+    Default: ""
+  LogTls:
+    Type: String
+    Default: "On"
+    AllowedValues: ["On", "Off"]
+  CreateVpcEndpoints:
+    Description: >-
+      Tasks have no public address. The log router reaches S3 and CloudWatch Logs through VPC endpoints.
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+  GatewayMaskKeys:
+    Type: String
+    Default: password
+  GatewayWiretapEnabled:
+    Description: The wiretap logs request and response bytes unmasked. Turn it off outside a test environment.
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+
+Conditions:
+  RegionS3Endpoint: !Equals [!Ref LogS3Endpoint, ""]
+  RegionCloudWatchEndpoint: !Equals [!Ref LogCloudWatchEndpoint, ""]
+  WithVpcEndpoints: !Equals [!Ref CreateVpcEndpoints, "true"]
+
+Resources:
+  # ---------------------------------------------------------------------------------------------- network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Ref ProjectName }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: !Ref ProjectName }]
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 4, 8]]
+      # Container instances need a public address to pull images; tasks get none.
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: !Sub "${ProjectName}-a" }]
+
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 4, 8]]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: !Sub "${ProjectName}-b" }]
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Ref ProjectName }]
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  SubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetA
+      RouteTableId: !Ref RouteTable
+
+  SubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetB
+      RouteTableId: !Ref RouteTable
+
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Container instances. Nothing may connect in.
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: image pulls and the ECS control plane }
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Tasks. Only other tasks of this stack may connect, on the service port.
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: other tasks and the VPC endpoints }
+
+  TaskToTask:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskSecurityGroup
+      SourceSecurityGroupId: !Ref TaskSecurityGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      Description: client to gateway and sample-api, gateway to sample-api
+
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: WithVpcEndpoints
+    Properties:
+      GroupDescription: CloudWatch Logs endpoint, for the log routers.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref TaskSecurityGroup }
+
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: WithVpcEndpoints
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref RouteTable]
+
+  LogsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: WithVpcEndpoints
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.logs"
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref SubnetA]
+      SecurityGroupIds: [!Ref EndpointSecurityGroup]
+
+  # ------------------------------------------------------------------------------------------------- logs
+  LogBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-logs-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-logs, Status: Enabled, ExpirationInDays: 30 }
+
+  ErrorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${ProjectName}/errors"
+      RetentionInDays: 30
+
+  LogRouterLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${ProjectName}/log-router"
+      RetentionInDays: 7
+
+  # ----------------------------------------------------------------------------------------------- secrets
+  CaptureToken:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${ProjectName}/capture-token"
+      Description: Reads sample-api's request capture, which the old/new comparison uses.
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+
+  # ------------------------------------------------------------------------------------------------- roles
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      Policies:
+        - PolicyName: capture-token
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref CaptureToken }
+
+  # The log router writes with the task role (not the execution role).
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }
+      Policies:
+        - PolicyName: firelens-outputs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${LogBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource:
+                  - !GetAtt ErrorLogGroup.Arn
+                  - !Sub "${ErrorLogGroup.Arn}:*"
+
+  # --------------------------------------------------------------------------------------------- capacity
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref ProjectName
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref EcsAmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: { Arn: !GetAtt InstanceProfile.Arn }
+        SecurityGroupIds: [!Ref InstanceSecurityGroup]
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            cat >> /etc/ecs/ecs.config <<'CONFIG'
+            ECS_CLUSTER=${Cluster}
+            ECS_ENABLE_TASK_IAM_ROLE=true
+            ECS_AWSVPC_BLOCK_IMDS=true
+            CONFIG
+
+  AutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      VPCZoneIdentifier: [!Ref SubnetA, !Ref SubnetB]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      MinSize: !Ref InstanceCount
+      MaxSize: !Ref InstanceCount
+      DesiredCapacity: !Ref InstanceCount
+      Tags:
+        - { Key: Name, Value: !Sub "${ProjectName}-ecs", PropagateAtLaunch: true }
+
+  CapacityProvider:
+    Type: AWS::ECS::CapacityProvider
+    Properties:
+      AutoScalingGroupProvider:
+        AutoScalingGroupArn: !Ref AutoScalingGroup
+        ManagedScaling: { Status: DISABLED }
+        ManagedTerminationProtection: DISABLED
+
+  ClusterCapacityProviders:
+    Type: AWS::ECS::ClusterCapacityProviderAssociations
+    Properties:
+      Cluster: !Ref Cluster
+      CapacityProviders: [!Ref CapacityProvider]
+      DefaultCapacityProviderStrategy:
+        - { CapacityProvider: !Ref CapacityProvider, Weight: 1 }
+
+  # ------------------------------------------------------------------------------------- service discovery
+  Namespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: !Ref ServiceNamespace
+      Vpc: !Ref Vpc
+
+  SampleApiDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: sample-api
+      NamespaceId: !Ref Namespace
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords: [{ Type: A, TTL: 10 }]
+      HealthCheckCustomConfig: { FailureThreshold: 1 }
+
+  GatewayDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: gateway
+      NamespaceId: !Ref Namespace
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords: [{ Type: A, TTL: 10 }]
+      HealthCheckCustomConfig: { FailureThreshold: 1 }
+
+  # ----------------------------------------------------------------------------------------------- tasks
+  SampleApiTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-sample-api"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [EC2]
+      Cpu: "256"
+      Memory: "640"
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: sample-api
+          Image: !Ref SampleApiImage
+          Essential: true
+          Memory: 512
+          PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
+          Environment:
+            - { Name: LOG_FORMAT, Value: logstash }
+            - { Name: SAMPLE_API_CAPTURE_ENABLED, Value: "true" }
+          Secrets:
+            - { Name: SAMPLE_API_CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
+          HealthCheck:
+            Command: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
+            Interval: 10
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 90
+          DependsOn: [{ ContainerName: log_router, Condition: START }]
+          LogConfiguration: { LogDriver: awsfirelens }
+        - Name: log_router
+          Image: !Ref LogRouterImage
+          Essential: true
+          MemoryReservation: 64
+          User: "0"
+          FirelensConfiguration:
+            Type: fluentbit
+            Options:
+              config-file-type: file
+              config-file-value: /fluent-bit/etc/extra.conf
+              enable-ecs-log-metadata: "true"
+          Environment:
+            - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: LOG_BUCKET, Value: !Ref LogBucket }
+            - { Name: ERROR_LOG_GROUP, Value: !Ref ErrorLogGroup }
+            - Name: LOG_S3_ENDPOINT
+              Value: !If [RegionS3Endpoint, !Sub "https://s3.${AWS::Region}.${AWS::URLSuffix}", !Ref LogS3Endpoint]
+            - Name: LOG_CLOUDWATCH_ENDPOINT
+              Value: !If [RegionCloudWatchEndpoint, !Sub "https://logs.${AWS::Region}.${AWS::URLSuffix}", !Ref LogCloudWatchEndpoint]
+            - { Name: LOG_TLS, Value: !Ref LogTls }
+            # The router's own messages go to CloudWatch Logs, so only its errors are written.
+            - { Name: FLB_LOG_LEVEL, Value: error }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogRouterLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: sample-api
+
+  GatewayTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-gateway"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [EC2]
+      Cpu: "256"
+      Memory: "640"
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: gateway
+          Image: !Ref GatewayImage
+          Essential: true
+          Memory: 512
+          PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
+          Environment:
+            - { Name: LOG_FORMAT, Value: logstash }
+            - { Name: SAMPLE_API_URI, Value: !Sub "http://sample-api.${ServiceNamespace}:8080" }
+            - { Name: GATEWAY_MASK_KEYS, Value: !Ref GatewayMaskKeys }
+            - { Name: GATEWAY_WIRETAP_ENABLED, Value: !Ref GatewayWiretapEnabled }
+          HealthCheck:
+            Command: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
+            Interval: 10
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 90
+          DependsOn: [{ ContainerName: log_router, Condition: START }]
+          LogConfiguration: { LogDriver: awsfirelens }
+        - Name: log_router
+          Image: !Ref LogRouterImage
+          Essential: true
+          MemoryReservation: 64
+          User: "0"
+          FirelensConfiguration:
+            Type: fluentbit
+            Options:
+              config-file-type: file
+              config-file-value: /fluent-bit/etc/extra.conf
+              enable-ecs-log-metadata: "true"
+          Environment:
+            - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: LOG_BUCKET, Value: !Ref LogBucket }
+            - { Name: ERROR_LOG_GROUP, Value: !Ref ErrorLogGroup }
+            - Name: LOG_S3_ENDPOINT
+              Value: !If [RegionS3Endpoint, !Sub "https://s3.${AWS::Region}.${AWS::URLSuffix}", !Ref LogS3Endpoint]
+            - Name: LOG_CLOUDWATCH_ENDPOINT
+              Value: !If [RegionCloudWatchEndpoint, !Sub "https://logs.${AWS::Region}.${AWS::URLSuffix}", !Ref LogCloudWatchEndpoint]
+            - { Name: LOG_TLS, Value: !Ref LogTls }
+            # The router's own messages go to CloudWatch Logs, so only its errors are written.
+            - { Name: FLB_LOG_LEVEL, Value: error }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogRouterLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: gateway
+
+  ClientTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-client"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [EC2]
+      Cpu: "512"
+      Memory: "960"
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: client
+          Image: !Ref ClientImage
+          Essential: true
+          Memory: 768
+          Environment:
+            - { Name: SAMPLE_API_URL, Value: !Sub "http://sample-api.${ServiceNamespace}:8080" }
+            - { Name: GATEWAY_URL, Value: !Sub "http://gateway.${ServiceNamespace}:8080" }
+            - { Name: RESULTS_DIR, Value: /tmp/results }
+          Secrets:
+            - { Name: CAPTURE_TOKEN, ValueFrom: !Ref CaptureToken }
+          DependsOn: [{ ContainerName: log_router, Condition: START }]
+          LogConfiguration: { LogDriver: awsfirelens }
+        - Name: log_router
+          Image: !Ref LogRouterImage
+          Essential: true
+          MemoryReservation: 64
+          User: "0"
+          FirelensConfiguration:
+            Type: fluentbit
+            Options:
+              config-file-type: file
+              config-file-value: /fluent-bit/etc/extra.conf
+              enable-ecs-log-metadata: "true"
+          Environment:
+            - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: LOG_BUCKET, Value: !Ref LogBucket }
+            - { Name: ERROR_LOG_GROUP, Value: !Ref ErrorLogGroup }
+            - Name: LOG_S3_ENDPOINT
+              Value: !If [RegionS3Endpoint, !Sub "https://s3.${AWS::Region}.${AWS::URLSuffix}", !Ref LogS3Endpoint]
+            - Name: LOG_CLOUDWATCH_ENDPOINT
+              Value: !If [RegionCloudWatchEndpoint, !Sub "https://logs.${AWS::Region}.${AWS::URLSuffix}", !Ref LogCloudWatchEndpoint]
+            - { Name: LOG_TLS, Value: !Ref LogTls }
+            # The router's own messages go to CloudWatch Logs, so only its errors are written.
+            - { Name: FLB_LOG_LEVEL, Value: error }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogRouterLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: client
+
+  # --------------------------------------------------------------------------------------------- services
+  SampleApiService:
+    Type: AWS::ECS::Service
+    DependsOn: ClusterCapacityProviders
+    Properties:
+      ServiceName: sample-api
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref SampleApiTask
+      DesiredCount: 1
+      CapacityProviderStrategy: [{ CapacityProvider: !Ref CapacityProvider, Weight: 1 }]
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: [!Ref SubnetA, !Ref SubnetB]
+          SecurityGroups: [!Ref TaskSecurityGroup]
+          AssignPublicIp: DISABLED
+      ServiceRegistries: [{ RegistryArn: !GetAtt SampleApiDiscovery.Arn }]
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+
+  GatewayService:
+    Type: AWS::ECS::Service
+    DependsOn: [ClusterCapacityProviders, SampleApiService]
+    Properties:
+      ServiceName: gateway
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref GatewayTask
+      DesiredCount: 1
+      CapacityProviderStrategy: [{ CapacityProvider: !Ref CapacityProvider, Weight: 1 }]
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: [!Ref SubnetA, !Ref SubnetB]
+          SecurityGroups: [!Ref TaskSecurityGroup]
+          AssignPublicIp: DISABLED
+      ServiceRegistries: [{ RegistryArn: !GetAtt GatewayDiscovery.Arn }]
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  CapacityProvider:
+    Value: !Ref CapacityProvider
+  ClientTaskDefinition:
+    Value: !Ref ClientTask
+  Subnets:
+    Value: !Join [",", [!Ref SubnetA, !Ref SubnetB]]
+  TaskSecurityGroup:
+    Value: !Ref TaskSecurityGroup
+  LogBucket:
+    Value: !Ref LogBucket
+  ErrorLogGroup:
+    Value: !Ref ErrorLogGroup
+  LogRouterLogGroup:
+    Value: !Ref LogRouterLogGroup
+  SampleApiUrl:
+    Value: !Sub "http://sample-api.${ServiceNamespace}:8080"
+  GatewayUrl:
+    Value: !Sub "http://gateway.${ServiceNamespace}:8080"

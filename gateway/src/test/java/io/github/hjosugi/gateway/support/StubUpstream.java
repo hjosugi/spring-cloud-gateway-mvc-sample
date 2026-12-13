@@ -44,7 +44,7 @@ public final class StubUpstream implements AutoCloseable {
         catch (IOException ex) {
             throw new IllegalStateException(ex);
         }
-        Thread.ofVirtual().name("stub-upstream-accept").start(this::accept);
+        daemon("stub-upstream-accept", this::accept);
     }
 
     public int port() {
@@ -88,7 +88,7 @@ public final class StubUpstream implements AutoCloseable {
         while (!server.isClosed()) {
             try {
                 Socket socket = server.accept();
-                Thread.ofVirtual().name("stub-upstream-connection").start(() -> serve(socket));
+                daemon("stub-upstream-connection", () -> serve(socket));
             }
             catch (IOException ex) {
                 return;
@@ -129,6 +129,12 @@ public final class StubUpstream implements AutoCloseable {
         catch (IOException ex) {
             // the peer closed the connection; nothing more to serve
         }
+    }
+
+    private static void daemon(String name, Runnable task) {
+        Thread thread = new Thread(task, name);
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private static byte[] headOnly(byte[] response) {
