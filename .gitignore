@@ -56,3 +56,6 @@ Thumbs.db
 
 # Id of the last client run, written by infra/scripts/run-client.sh
 .last-client-run
+
+# Editor search state of the github-issues skill
+issues.github-issues
